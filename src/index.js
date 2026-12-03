@@ -5,8 +5,6 @@ import {
   EmbedBuilder,
   Events,
   GatewayIntentBits,
-  REST,
-  Routes,
 } from "discord.js";
 import { config } from "dotenv";
 import fs from "fs";
@@ -24,7 +22,6 @@ const client = new Client({
 });
 
 // Load all the commands
-const commands = [];
 client.commands = new Collection();
 
 // Derive __dirname in ESM
@@ -41,40 +38,10 @@ for (const file of commandFiles) {
   const command = await import(filePath);
 
   client.commands.set(command.default.data.name, command);
-  commands.push(command.default.data.toJSON());
 }
 
 // Setup player
 client.player = new Player(client);
-
-client.on(Events.ClientReady, async () => {
-  const guildIds = client.guilds.cache.map((guild) => guild.id);
-
-  const rest = new REST({ version: "10" }).setToken(process.env.TOKEN);
-  const applicationId = process.env.CLIENTID;
-
-  try {
-    await rest.put(Routes.applicationCommands(applicationId), { body: [] });
-  } catch (error) {
-    const status = Number.isInteger(error.status) ? ` (HTTP ${error.status})` : "";
-    console.error(`Could not clear this bot's global commands${status}.`);
-  }
-
-  for (const guildId of guildIds) {
-    console.log("Started refreshing application (/) commands.");
-
-    rest
-      .put(Routes.applicationGuildCommands(applicationId, guildId), {
-        body: commands,
-      })
-      .then(() => {
-        console.log(`Successfully reloaded application (/) commands.`);
-      })
-      .catch((err) => {
-        console.error(err);
-      });
-  }
-});
 
 client.on(Events.InteractionCreate, async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
