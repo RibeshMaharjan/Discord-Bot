@@ -9,7 +9,6 @@ import { useMainPlayer, useQueue } from "discord-player";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import fs from "fs";
 import path from "path";
 
 import {
@@ -23,13 +22,13 @@ const YT_DLP_MAX_BUFFER = 1024 * 1024 * 1024;
 const execFileAsync = promisify(execFile);
 const ytDlpBinDir = fileURLToPath(new URL("../bin/", import.meta.resolve("@distube/yt-dlp")));
 
-async function getYtDlpInfo(url, cookies, args) {
+async function getYtDlpInfo(url, args) {
   const binary = path.resolve(
     process.env.YTDLP_DIR || ytDlpBinDir,
     process.env.YTDLP_FILENAME || (process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp")
   );
   const { stdout } = await execFileAsync(binary, [
-    "--cookies", cookies, "--no-warnings", "--dump-single-json", ...args, "--", url,
+    "--no-warnings", "--dump-single-json", ...args, "--", url,
   ], { maxBuffer: YT_DLP_MAX_BUFFER });
   return JSON.parse(stdout);
 }
@@ -47,15 +46,6 @@ function getYouTubePlaylistUrl(url) {
     Boolean(searchParams.get("list")) &&
     ((isYouTubeHost && pathname === "/playlist") || ytdl.validateURL(parsed.href))
   ) ? parsed.href : null;
-}
-
-function writeCookiesFile() {
-  const cookiesPath = path.resolve("./cookies.txt");
-  const cookieText = Buffer.from(process.env.COOKIE_TXT, "base64").toString(
-    "utf-8"
-  );
-  fs.writeFileSync(cookiesPath, cookieText, "utf8");
-  return cookiesPath;
 }
 
 export default {
@@ -148,7 +138,7 @@ export default {
         });
 
       try {
-        const metadata = await playSingleSong(url, writeCookiesFile());
+        const metadata = await playSingleSong(url);
 
         // Send an embed with the video info
         const embed = new EmbedBuilder()
@@ -245,8 +235,7 @@ export default {
         });
 
       try {
-        const cookies = writeCookiesFile();
-        const playlist = await getYtDlpInfo(url, cookies, [
+        const playlist = await getYtDlpInfo(url, [
           "--flat-playlist", "--yes-playlist", "--playlist-items", PLAYLIST_ITEMS,
         ]);
 
@@ -258,7 +247,7 @@ export default {
         const errors = [];
         for (const entry of entries) {
           try {
-            await playSingleSong(entry.url, cookies);
+            await playSingleSong(entry.url);
           } catch (error) {
             errors.push(error);
           }
@@ -313,8 +302,8 @@ export default {
       return;
     }
 
-    async function playSingleSong(url, cookies) {
-      const video = await getYtDlpInfo(url, cookies, [
+    async function playSingleSong(url) {
+      const video = await getYtDlpInfo(url, [
         "--format", "bestaudio/best", "--no-playlist",
       ]);
 
