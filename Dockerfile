@@ -10,10 +10,8 @@ COPY package*.json ./
 # Install the app dependencies
 RUN npm install
 
-# Install yt-dlp and ffmpeg (and any other dependencies you might need)
-RUN apt-get update && apt-get install -y curl python3 python3-pip ffmpeg && \
-    curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && \
-    chmod a+rx /usr/local/bin/yt-dlp
+# The yt-dlp binary installed by @distube/yt-dlp requires Python on Linux.
+RUN apt-get update && apt-get install -y --no-install-recommends python3
 
 # Copy the rest of the project files
 COPY . .

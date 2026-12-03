@@ -6,6 +6,9 @@ import {
 import ytdl from "@distube/ytdl-core";
 
 import { useMainPlayer, useQueue } from "discord-player";
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import fs from "fs";
 import path from "path";
 
@@ -15,9 +18,45 @@ import {
   SlashCommandBuilder,
 } from "discord.js";
 
-import { count } from "console";
-import ytDlpWrapModule from "yt-dlp-wrap"; // Import the module
-const YTDlpWrap = ytDlpWrapModule.default; // Access the default export
+const PLAYLIST_ITEMS = "1-10";
+const YT_DLP_MAX_BUFFER = 1024 * 1024 * 1024;
+const execFileAsync = promisify(execFile);
+const ytDlpBinDir = fileURLToPath(new URL("../bin/", import.meta.resolve("@distube/yt-dlp")));
+
+async function getYtDlpInfo(url, cookies, args) {
+  const binary = path.resolve(
+    process.env.YTDLP_DIR || ytDlpBinDir,
+    process.env.YTDLP_FILENAME || (process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp")
+  );
+  const { stdout } = await execFileAsync(binary, [
+    "--cookies", cookies, "--no-warnings", "--dump-single-json", ...args, "--", url,
+  ], { maxBuffer: YT_DLP_MAX_BUFFER });
+  return JSON.parse(stdout);
+}
+
+function getYouTubePlaylistUrl(url) {
+  if (!URL.canParse(url)) return null;
+
+  const parsed = new URL(url);
+  const { protocol, hostname, pathname, searchParams } = parsed;
+  const isYouTubeHost =
+    /^(?:(?:www|m|music|gaming)\.)?youtube\.com$/.test(hostname);
+
+  return (
+    (protocol === "https:" || protocol === "http:") &&
+    Boolean(searchParams.get("list")) &&
+    ((isYouTubeHost && pathname === "/playlist") || ytdl.validateURL(parsed.href))
+  ) ? parsed.href : null;
+}
+
+function writeCookiesFile() {
+  const cookiesPath = path.resolve("./cookies.txt");
+  const cookieText = Buffer.from(process.env.COOKIE_TXT, "base64").toString(
+    "utf-8"
+  );
+  fs.writeFileSync(cookiesPath, cookieText, "utf8");
+  return cookiesPath;
+}
 
 export default {
   data: new SlashCommandBuilder()
@@ -101,27 +140,15 @@ export default {
     }
 
     if (interaction.options.getString("url")) {
-      let url = interaction.options.getString("url");
+      const url = interaction.options.getString("url");
 
       if (!ytdl.validateURL(url))
         return void interaction.followUp({
           content: "Invalid YouTube URL.",
         });
 
-      // Decode and write the contents to a cookie.txt file
-      const cookiesFilePath = "./cookies.txt";
-      const abspath = path.resolve(cookiesFilePath);
-
-      const cookieBase64 = process.env.COOKIE_TXT;
-      const cookieText = Buffer.from(cookieBase64, 'base64').toString('utf-8');
-
-      // Write the decoded content to cookie.txt
-      fs.writeFileSync(abspath, cookieText, 'utf8');
-
       try {
-        
-        const metadata = await fetchVideoInfo(url, abspath);
-        await playSingleSong(url, abspath);
+        const metadata = await playSingleSong(url, writeCookiesFile());
 
         // Send an embed with the video info
         const embed = new EmbedBuilder()
@@ -159,7 +186,7 @@ export default {
         }
       }
     } else if (interaction.options.getString("song")) {
-      const query = interaction.options.getString("song", true);
+        const query = interaction.options.getString("song", true);
 
       try {
         const result = await player.play(voiceChannel, query, {
@@ -210,60 +237,47 @@ export default {
         }
       }
     } else if (interaction.options.getString("playlist")) {
-      let url = interaction.options.getString("playlist");
+      const url = getYouTubePlaylistUrl(interaction.options.getString("playlist"));
 
-      if (!ytdl.validateURL(url))
+      if (url === null)
         return void interaction.followUp({
           content: "Invalid YouTube URL.",
         });
 
-      // Decode and write the contents to a cookie.txt file
-      const cookiesFilePath = "./cookies.txt";
-      const abspath = path.resolve(cookiesFilePath);
-
-      const cookieBase64 = process.env.COOKIE_TXT;
-      const cookieText = Buffer.from(cookieBase64, 'base64').toString('utf-8');
-
-      // Write the decoded content to cookie.txt
-      fs.writeFileSync(abspath, cookieText, 'utf8');
-      console.log("read cookies.txt");
-      
-
       try {
-        // Fetch video info
-        const ytDlpWrap = new YTDlpWrap();
-        
-        console.log('ytclp instalantiated');
-        // const metadata = await fetchVideoInfo(url);
-        let metadataJson = await ytDlpWrap.execPromise([
-          "--cookies",
-          abspath, // Pass cookies file// Get best audio quality,
-          "--flat-playlist",
-          "--no-warnings",
-          "--dump-single-json",
-          "--playlist-items", "1-10",
-          url,
+        const cookies = writeCookiesFile();
+        const playlist = await getYtDlpInfo(url, cookies, [
+          "--flat-playlist", "--yes-playlist", "--playlist-items", PLAYLIST_ITEMS,
         ]);
 
-        const parsedmetadata = JSON.parse(metadataJson);
-        const playlistSongs = parsedmetadata.entries.map(element => element.url);
-        
-        const metadata =  {
-          title: parsedmetadata.title,
-          url: parsedmetadata.webpage_url,
-          thumbnail: parsedmetadata.thumbnails[0].url || null,
-          count: parsedmetadata.entries.length,
-        };
-        
-        playlistSongs.forEach(async (song) => {
-          playSingleSong(song, abspath);
-        });
+        const entries = playlist.entries?.filter((entry) => entry?.url);
+        if (!entries?.length) {
+          throw new Error("No videos found for this playlist.");
+        }
+
+        const errors = [];
+        for (const entry of entries) {
+          try {
+            await playSingleSong(entry.url, cookies);
+          } catch (error) {
+            errors.push(error);
+          }
+        }
+
+        const queuedCount = entries.length - errors.length;
+        if (queuedCount === 0) {
+          throw errors[0];
+        }
 
         // Send an embed with the video info
         const embed = new EmbedBuilder()
-          .setDescription(`Added **[${metadata.title}]** to the queue.`)
-          .setThumbnail(metadata.thumbnail || null)
-          .setFooter({ text: `Count: ${metadata.count}` });
+          .setDescription(`Added **[${playlist.title}]** to the queue.`)
+          .setThumbnail(playlist.thumbnails?.[0]?.url || null)
+          .setFooter({
+            text: errors.length > 0
+              ? `Count: ${queuedCount} (${errors.length} failed)`
+              : `Count: ${queuedCount}`,
+          });
 
         await interaction.editReply({ embeds: [embed] });
       } catch (error) {
@@ -299,32 +313,27 @@ export default {
       return;
     }
 
-    async function playSingleSong(url, abspath) {
-      // Fetch video info
-      const ytDlpWrap = new YTDlpWrap();
-  
-      let videometadataJson = await ytDlpWrap.execPromise([
-        url,
-        "--cookies",
-        abspath, // Pass cookies file
-        "--format",
-        "bestaudio/best", // Get best audio quality
-        "--no-warnings",
-        "--dump-json",
+    async function playSingleSong(url, cookies) {
+      const video = await getYtDlpInfo(url, cookies, [
+        "--format", "bestaudio/best", "--no-playlist",
       ]);
-  
-      const videometadata = JSON.parse(videometadataJson);
-      const metadata = await fetchVideoInfo(url, abspath);
-  
-      // Extract opus format audio URL
-      const audioFormat = videometadata.formats.find(
-        (format) => format.acodec === "opus" // Audio-only format
+
+      const audioFormat = video.formats?.find(
+        (format) => format.acodec === "opus"
       );
-  
-      if (!audioFormat) {
-        await interaction.editReply("No audio stream found for this URL.");
+      if (!audioFormat?.url) {
+        throw new Error("No audio stream found for this URL.");
       }
-  
+
+      const minute = Math.floor(video.duration / 60);
+      const second = video.duration % 60;
+      const metadata = {
+        title: video.title,
+        thumbnail: video.thumbnail || null,
+        duration: `${minute}:${second}`,
+        requestedBy: interaction.user,
+      };
+
       let queue = useQueue(interaction.guild);
       if (!queue) {
         queue = player.nodes.create(interaction.guild, {
@@ -334,53 +343,17 @@ export default {
           },
         });
       }
-  
-      try {
-        // Store metadata in queue.metadata.customMetadata (Map)
-        queue.metadata.customMetadata.set(audioFormat.url, {
-          title: metadata.title,
-          thumbnail: metadata.thumbnail || null,
-          duration: metadata.duration,
-          requestedBy: interaction.user,
-        });
 
-        await player.play(voiceChannel, audioFormat.url, {
-          nodeOptions: {
-            metadata: {
-              channel: interaction.channel,
-            },
+      queue.metadata.customMetadata.set(audioFormat.url, metadata);
+      await player.play(voiceChannel, audioFormat.url, {
+        nodeOptions: {
+          metadata: {
+            channel: interaction.channel,
           },
-        });
-      } catch (error) {
-        await interaction.editReply("Could not add all songs")
-      }
-    }
+        },
+      });
 
-    // fetch song information
-    async function fetchVideoInfo(videoUrl, abspath) {
-      const ytDlpWrap = new YTDlpWrap();
-
-      let metadataJson = await ytDlpWrap.execPromise([
-        videoUrl,
-        "--cookies",
-        abspath, // Pass cookies file
-        "--format",
-        "bestaudio/best", // Get best audio quality
-        "--no-warnings",
-        "--dump-json",
-      ]);
-
-      const metadata = JSON.parse(metadataJson);
-      const minute = Math.floor(metadata.duration / 60);
-      const second = metadata.duration % 60;
-      const duration = `${minute}:${second}`;
-
-      return {
-        title: metadata.title,
-        url: metadata.webpage_url,
-        thumbnail: metadata.thumbnail || null,
-        duration: duration,
-      };
+      return metadata;
     }
   },
 };
