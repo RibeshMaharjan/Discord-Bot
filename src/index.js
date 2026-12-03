@@ -47,16 +47,24 @@ for (const file of commandFiles) {
 // Setup player
 client.player = new Player(client);
 
-client.on(Events.ClientReady, (readyClient) => {
+client.on(Events.ClientReady, async () => {
   const guildIds = client.guilds.cache.map((guild) => guild.id);
 
   const rest = new REST({ version: "10" }).setToken(process.env.TOKEN);
+  const applicationId = process.env.CLIENTID;
+
+  try {
+    await rest.put(Routes.applicationCommands(applicationId), { body: [] });
+  } catch (error) {
+    const status = Number.isInteger(error.status) ? ` (HTTP ${error.status})` : "";
+    console.error(`Could not clear this bot's global commands${status}.`);
+  }
 
   for (const guildId of guildIds) {
     console.log("Started refreshing application (/) commands.");
 
     rest
-      .put(Routes.applicationGuildCommands(process.env.CLIENTID, guildId), {
+      .put(Routes.applicationGuildCommands(applicationId, guildId), {
         body: commands,
       })
       .then(() => {
