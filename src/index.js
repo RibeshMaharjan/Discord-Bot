@@ -6,6 +6,9 @@ import {
   GatewayIntentBits,
 } from "discord.js";
 import { config } from "dotenv";
+import guildMemberAdd from "./events/guildMemberAdd.js";
+import guildMemberRemove from "./events/guildMemberRemove.js";
+import interactionCreate from "./events/interactionCreate.js";
 import { loadCommands } from "./load-commands.js";
 config();
 const client = new Client({
@@ -23,20 +26,7 @@ client.commands = await loadCommands();
 // Setup player
 client.player = new Player(client);
 
-client.on(Events.InteractionCreate, async (interaction) => {
-  if (!interaction.isChatInputCommand()) return;
-
-  const command = client.commands.get(interaction.commandName);
-
-  if (!command) return;
-
-  try {
-    await command.default.execute({ interaction });
-  } catch (err) {
-    console.error(err);
-    await interaction.reply("An error occured while executing that command.");
-  }
-});
+client.on(Events.InteractionCreate, interactionCreate);
 
 /*
  * handles the event when the track is add to queue
@@ -91,43 +81,7 @@ client.player.events.on(GuildQueueEvent.PlayerFinish, async (queue, track) => {
   await channel.send({ embeds: [embed] });
 });
 
-client.on(Events.GuildMemberAdd, (member) => {
-  const CHANNEL_ID = "1079103180853497967";
-  console.log(`New Member Joined! ${member}`);
-  const channel = client.channels.cache.get(CHANNEL_ID);
-  if (channel) {
-    channel.send(`New Member Joined! ${member}`);
-    member.send("Welcome To Our Server!");
-  } else {
-    console.log("Channel not found");
-  }
-});
-
-client.on(Events.GuildMemberRemove, async (member) => {
-  const CHANNEL_ID = "1079103180853497967";
-  console.log(`Member Left! ${member}`);
-  const channel = client.channels.cache.get(CHANNEL_ID);
-  if (channel) {
-    channel.send(`Member Left! ${member}`);
-    try {
-      await member.send(`Byeeee!`);
-      console.log(`Sent goodbye message to ${member.displayName}`);
-    } catch (error) {
-      if (error.code === 50007) {
-        console.error(
-          `Cannot send messages to ${member.displayName}:`,
-          error.message
-        );
-      } else {
-        console.error(
-          `Failed to send message to ${member.displayName}:`,
-          error
-        );
-      }
-    }
-  } else {
-    console.log("Channel not found");
-  }
-});
+client.on(Events.GuildMemberAdd, guildMemberAdd);
+client.on(Events.GuildMemberRemove, guildMemberRemove);
 
 client.login(process.env.TOKEN);
