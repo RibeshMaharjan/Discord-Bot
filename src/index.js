@@ -1,15 +1,11 @@
-import { GuildQueueEvent, Player } from "discord-player";
-import {
-  Client,
-  EmbedBuilder,
-  Events,
-  GatewayIntentBits,
-} from "discord.js";
+import { Player } from "discord-player";
+import { Client, Events, GatewayIntentBits } from "discord.js";
 import { config } from "dotenv";
 import guildMemberAdd from "./events/guildMemberAdd.js";
 import guildMemberRemove from "./events/guildMemberRemove.js";
 import interactionCreate from "./events/interactionCreate.js";
 import { loadCommands } from "./load-commands.js";
+import { registerPlayerEvents } from "./music/player-events.js";
 config();
 const client = new Client({
   intents: [
@@ -22,66 +18,11 @@ const client = new Client({
 });
 
 client.commands = await loadCommands();
-
-// Setup player
 client.player = new Player(client);
 
 client.on(Events.InteractionCreate, interactionCreate);
-
-/*
- * handles the event when the track is add to queue
- * Gets the metadata of the track stored(if available) on the queue
- * @Purpose: to modify the track extracted from url
- */
-client.player.events.on(GuildQueueEvent.AudioTrackAdd, async (queue, track) => {
-  const metadataMap = queue.metadata.customMetadata;
-
-  if (metadataMap && metadataMap.has(track.url)) {
-    const trackMetadata = metadataMap.get(track.url);
-
-    track.title = trackMetadata.title;
-    track.thumbnail = trackMetadata.thumbnail;
-    track.duration = trackMetadata.duration;
-    track.requestedBy = trackMetadata.requestedBy;
-
-    // Remove metadata after assigning to avoid memory leaks
-    metadataMap.delete(track.url);
-  }
-});
-
-/*
- * Handles the event when a track starts playing
- * Gets the metadata stored on the queue
- * Sends the message to the channel
- */
-client.player.events.on(GuildQueueEvent.PlayerStart, async (queue, track) => {
-  const { channel } = queue.metadata;
-
-  const embed = new EmbedBuilder()
-    .setDescription(`Now playing: **[${track.title}]**`)
-    .setThumbnail(track.thumbnail || null)
-    .setFooter({ text: `Duration: ${track.duration}` });
-
-  await channel.send({ embeds: [embed] });
-});
-
-/*
- * Handles the event when a track finishes playing
- * Gets the metadata when a track finishes playing
- *  Sends the message to the channel
- */
-client.player.events.on(GuildQueueEvent.PlayerFinish, async (queue, track) => {
-  const { channel } = queue.metadata;
-
-  const embed = new EmbedBuilder()
-    .setDescription(`Finished playing **[${track.title}]**`)
-    .setThumbnail(track.thumbnail || null)
-    .setFooter({ text: `Duration: ${track.duration}` });
-
-  await channel.send({ embeds: [embed] });
-});
-
 client.on(Events.GuildMemberAdd, guildMemberAdd);
 client.on(Events.GuildMemberRemove, guildMemberRemove);
+registerPlayerEvents(client.player);
 
 client.login(process.env.TOKEN);
