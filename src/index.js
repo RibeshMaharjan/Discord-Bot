@@ -1,15 +1,12 @@
 import { GuildQueueEvent, Player } from "discord-player";
 import {
   Client,
-  Collection,
   EmbedBuilder,
   Events,
   GatewayIntentBits,
 } from "discord.js";
 import { config } from "dotenv";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
+import { loadCommands } from "./load-commands.js";
 config();
 const client = new Client({
   intents: [
@@ -21,24 +18,7 @@ const client = new Client({
   ],
 });
 
-// Load all the commands
-client.commands = new Collection();
-
-// Derive __dirname in ESM
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const commandPath = path.join(__dirname, "commands");
-const commandFiles = fs
-  .readdirSync(commandPath)
-  .filter((file) => file.endsWith(".js"));
-
-for (const file of commandFiles) {
-  const filePath = path.join(commandPath, file);
-  const command = await import(filePath);
-
-  client.commands.set(command.default.data.name, command);
-}
+client.commands = await loadCommands();
 
 // Setup player
 client.player = new Player(client);
