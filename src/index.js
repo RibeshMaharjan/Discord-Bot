@@ -1,12 +1,13 @@
 import { Player } from "discord-player";
 import { Client, Events, GatewayIntentBits } from "discord.js";
-import { config } from "dotenv";
+import { getBotToken } from "./config.js";
 import guildMemberAdd from "./events/guildMemberAdd.js";
 import guildMemberRemove from "./events/guildMemberRemove.js";
 import interactionCreate from "./events/interactionCreate.js";
 import { loadCommands } from "./load-commands.js";
 import { registerPlayerEvents } from "./music/player-events.js";
-config();
+
+const token = getBotToken();
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -25,4 +26,4 @@ client.on(Events.GuildMemberAdd, guildMemberAdd);
 client.on(Events.GuildMemberRemove, guildMemberRemove);
 registerPlayerEvents(client.player);
 
-client.login(process.env.TOKEN);
+await client.login(token);
