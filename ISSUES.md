@@ -7,7 +7,6 @@ Review baseline is commit `e0c04b3`. Open findings are based on the current sour
 | ID | Issue | Suggested fix |
 | --- | --- | --- |
 | 2 | **YouTube cookies can be copied into Docker images.** The bot writes decoded cookies to a shared `cookies.txt` in the working directory. The file persists there and is included by `COPY . .` when present. [.dockerignore](.dockerignore#L8) · [Cookie handling](src/commands/play.js#L52) · [Docker copy](Dockerfile#L17) | Exclude the cookie file from Docker's build context. Use a private temporary file or runtime secret mount for extraction. |
-| 4 | **Join and leave announcements can disclose member activity across servers.** Both handlers use one hard-coded channel from the client's global cache. A member event from another server can be posted there. [Join handler](src/index.js#L139) · [Leave handler](src/index.js#L151) | Configure the announcement channel per server and resolve it within the event's server. |
 
 ## Medium priority
 
@@ -33,6 +32,7 @@ Review baseline is commit `e0c04b3`. Open findings are based on the current sour
 
 ## Addressed since the original review
 
+- Issue 4. Join and leave events resolve the existing announcement channel through the event server's cache and verify that the channel belongs to that server before sending. [Announcement channel lookup](src/events/memberAnnouncementChannel.js#L3)
 - Issue 1. `/play song` rejects URLs and extractor prefixes before invoking Discord Player, forces search mode, and excludes the attachment extractor from that search. [Search validation](src/utils/validation.js#L4) · [Play command](src/commands/play.js#L77)
 - Issue 5. `/pause`, `/skip`, and `/exit` now require the caller to be in the bot's voice channel before changing playback. [Shared access check](src/utils/validation.js#L48)
 - Issue 6. `/queue` still lists upcoming tracks while playback is idle. `/skip` checks for a current track and confirms the skip only if the player reports success. [Queue command](src/commands/queue.js#L39) · [Skip command](src/commands/skip.js#L28)

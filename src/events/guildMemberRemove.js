@@ -1,4 +1,5 @@
 import { catchEvent } from "../utils/errorHandler.js";
+import { getMemberAnnouncementChannel } from "./memberAnnouncementChannel.js";
 
 const announceDeparture = catchEvent("Leave announcement", (channel, member) =>
   channel.send(`Member Left! ${member}`)
@@ -9,9 +10,8 @@ const sendGoodbye = catchEvent("Goodbye DM", async (member) => {
 });
 
 async function guildMemberRemove(member) {
-  const CHANNEL_ID = "1079103180853497967";
   console.log(`Member Left! ${member}`);
-  const channel = member.client.channels.cache.get(CHANNEL_ID);
+  const channel = getMemberAnnouncementChannel(member.guild);
   if (channel) {
     await Promise.all([announceDeparture(channel, member), sendGoodbye(member)]);
   } else {

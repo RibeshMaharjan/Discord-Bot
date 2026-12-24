@@ -6,6 +6,8 @@ import interactionCreate from "../src/events/interactionCreate.js";
 import { buildError, CommandError } from "../src/utils/buildError.js";
 import { catchAsync } from "../src/utils/catchAsync.js";
 
+const ANNOUNCEMENT_CHANNEL_ID = "1079103180853497967";
+
 test("catchAsync preserves the handler context, results, and arguments", async () => {
   const errors = [];
   const context = {
@@ -77,13 +79,17 @@ test("member announcements and DMs run independently when either fails", async (
   for (const [handler, failAnnouncement] of [[guildMemberAdd, true], [guildMemberRemove, false]]) {
     const calls = [];
     const channel = {
+      guildId: "home",
       send() {
         calls.push("channel");
         if (failAnnouncement) throw new Error("channel blocked");
       },
     };
     const member = {
-      client: { channels: { cache: { get: () => channel } } },
+      guild: {
+        id: channel.guildId,
+        channels: { cache: new Map([[ANNOUNCEMENT_CHANNEL_ID, channel]]) },
+      },
       async send() {
         calls.push("DM");
         if (!failAnnouncement) throw { code: 50007 };
@@ -97,4 +103,31 @@ test("member announcements and DMs run independently when either fails", async (
     "Join announcement failed (UNEXPECTED_ERROR).",
     "Goodbye DM could not deliver a DM (50007).",
   ]);
+});
+
+test("member events only announce in a sendable channel in the event guild", async (t) => {
+  const logger = t.mock.method(console, "error", () => {});
+  t.mock.method(console, "log", () => {});
+  const send = t.mock.fn();
+  const sendDm = t.mock.fn();
+  const otherGuildChannel = { guildId: "other", send };
+  const globalCache = new Map([[ANNOUNCEMENT_CHANNEL_ID, otherGuildChannel]]);
+
+  for (const handler of [guildMemberAdd, guildMemberRemove]) {
+    for (const channels of [
+      [],
+      [[ANNOUNCEMENT_CHANNEL_ID, otherGuildChannel]],
+      [[ANNOUNCEMENT_CHANNEL_ID, { guildId: "home" }]],
+    ]) {
+      await handler({
+        client: { channels: { cache: globalCache } },
+        guild: { id: "home", channels: { cache: new Map(channels) } },
+        send: sendDm,
+      });
+    }
+  }
+
+  assert.equal(send.mock.callCount(), 0);
+  assert.equal(sendDm.mock.callCount(), 0);
+  assert.equal(logger.mock.callCount(), 0);
 });
