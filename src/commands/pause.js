@@ -1,5 +1,6 @@
 import { useTimeline } from "discord-player";
 import { SlashCommandBuilder } from "discord.js";
+import { requirePlaybackControlAccess } from "../utils/validation.js";
 
 /**
  * This modules defines pause command, allowing user to pause/resume the current song.
@@ -28,6 +29,8 @@ export default {
         "This server does not have an active player session."
       );
     }
+
+    requirePlaybackControlAccess(interaction);
 
     // Invert the pause state
     const wasPaused = timeline.paused;

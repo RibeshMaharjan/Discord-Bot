@@ -14,7 +14,6 @@ Review baseline is commit `e0c04b3`. Open findings are based on the current sour
 
 | ID | Issue | Suggested fix |
 | --- | --- | --- |
-| 5 | **Playback controls lack the voice-channel check used by `/play`.** Users who can invoke `/pause`, `/skip`, and `/exit` can change a shared session from outside its voice channel. [Pause](src/commands/pause.js#L20) · [Skip](src/commands/skip.js#L19) · [Exit](src/commands/exit.js#L21) | Apply a shared session-access check before changing playback. |
 | 7 | **Long queues can exceed Discord's embed description limit.** The command sends every queued title in one embed. [Queue rendering](src/commands/queue.js#L33) | Paginate or truncate the output and report how many tracks are omitted. |
 | 8 | **Announcement sends can reject without handling.** Player start and finish messages, member channel posts, and welcome DMs lack local rejection handling. Missing permissions, deleted channels, and closed DMs can trigger these failures. [Player notifications](src/index.js#L112) · [Member notifications](src/index.js#L139) | Await or catch each send and handle expected Discord API errors without interrupting playback or other notifications. |
 | 9 | **New servers miss slash command registration until restart.** Registration runs only for servers in the ready-time cache. [Registration](src/index.js#L50) | Reuse guild registration when the bot joins a server. |
@@ -35,6 +34,7 @@ Review baseline is commit `e0c04b3`. Open findings are based on the current sour
 
 ## Addressed since the original review
 
+- Issue 5. `/pause`, `/skip`, and `/exit` now require the caller to be in the bot's voice channel before changing playback. [Shared access check](src/utils/validation.js#L35)
 - Issue 6. `/queue` still lists upcoming tracks while playback is idle. `/skip` checks for a current track and confirms the skip only if the player reports success. [Queue command](src/commands/queue.js#L39) · [Skip command](src/commands/skip.js#L28)
 - Issue 3. `/exit` returns after replying when there is no queue. The command dispatcher sends errors according to the interaction's reply state and logs failures to deliver the error. [Dispatcher](src/events/interactionCreate.js#L10) · [Exit command](src/commands/exit.js#L25)
 - The lockfile now includes Discord Player and Discord VoIP 7.2.0 plus `@snazzah/davey`, addressing the dependency gap for Discord voice encryption. A clean-install voice smoke test is still pending. [Discord Player](package-lock.json#L1888) · [Voice package](package-lock.json#L1909) · [DAVE dependency](package-lock.json#L1291)

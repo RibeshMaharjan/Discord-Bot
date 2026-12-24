@@ -1,6 +1,10 @@
 import { useQueue } from "discord-player";
 import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
-import { requireCurrentTrack, requireQueue } from "../utils/validation.js";
+import {
+  requireCurrentTrack,
+  requirePlaybackControlAccess,
+  requireQueue,
+} from "../utils/validation.js";
 
 /**
  * This modules defines skip command, allowing user to skip the current song.
@@ -20,6 +24,7 @@ export default {
   execute: async ({ interaction }) => {
     const queue = requireQueue(useQueue(interaction.guild), "Queue is Empty!");
     const currentSong = requireCurrentTrack(queue);
+    requirePlaybackControlAccess(interaction);
 
     if (!queue.node.skip()) {
       return interaction.reply("Could not skip the current song.");

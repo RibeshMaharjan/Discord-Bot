@@ -1,6 +1,6 @@
 import { useMainPlayer, useQueue } from "discord-player";
 import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
-import { requireQueue } from "../utils/validation.js";
+import { requirePlaybackControlAccess, requireQueue } from "../utils/validation.js";
 
 /**
  * This modules defines exit command, allowing user to clear the queue and disconnect the bot.
@@ -25,6 +25,8 @@ export default {
       useQueue(interaction.guild),
       "There is no song playing."
     );
+
+    requirePlaybackControlAccess(interaction);
 
     // Clears the queue and disconnects from the voice channel
     queue.clear();
