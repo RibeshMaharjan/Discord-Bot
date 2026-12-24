@@ -1,16 +1,13 @@
-import { GuildQueueEvent, Player } from "discord-player";
-import {
-  Client,
-  Collection,
-  EmbedBuilder,
-  Events,
-  GatewayIntentBits,
-} from "discord.js";
-import { config } from "dotenv";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
-config();
+import { Player } from "discord-player";
+import { Client, Events, GatewayIntentBits } from "discord.js";
+import { getBotToken } from "./config.js";
+import guildMemberAdd from "./events/guildMemberAdd.js";
+import guildMemberRemove from "./events/guildMemberRemove.js";
+import interactionCreate from "./events/interactionCreate.js";
+import { loadCommands } from "./load-commands.js";
+import { registerPlayerEvents } from "./music/player-events.js";
+
+const token = getBotToken();
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -21,133 +18,12 @@ const client = new Client({
   ],
 });
 
-// Load all the commands
-client.commands = new Collection();
-
-// Derive __dirname in ESM
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const commandPath = path.join(__dirname, "commands");
-const commandFiles = fs
-  .readdirSync(commandPath)
-  .filter((file) => file.endsWith(".js"));
-
-for (const file of commandFiles) {
-  const filePath = path.join(commandPath, file);
-  const command = await import(filePath);
-
-  client.commands.set(command.default.data.name, command);
-}
-
-// Setup player
+client.commands = await loadCommands();
 client.player = new Player(client);
 
-client.on(Events.InteractionCreate, async (interaction) => {
-  if (!interaction.isChatInputCommand()) return;
+client.on(Events.InteractionCreate, interactionCreate);
+client.on(Events.GuildMemberAdd, guildMemberAdd);
+client.on(Events.GuildMemberRemove, guildMemberRemove);
+registerPlayerEvents(client.player);
 
-  const command = client.commands.get(interaction.commandName);
-
-  if (!command) return;
-
-  try {
-    await command.default.execute({ interaction });
-  } catch (err) {
-    console.error(err);
-    await interaction.reply("An error occured while executing that command.");
-  }
-});
-
-/*
- * handles the event when the track is add to queue
- * Gets the metadata of the track stored(if available) on the queue
- * @Purpose: to modify the track extracted from url
- */
-client.player.events.on(GuildQueueEvent.AudioTrackAdd, async (queue, track) => {
-  const metadataMap = queue.metadata.customMetadata;
-
-  if (metadataMap && metadataMap.has(track.url)) {
-    const trackMetadata = metadataMap.get(track.url);
-
-    track.title = trackMetadata.title;
-    track.thumbnail = trackMetadata.thumbnail;
-    track.duration = trackMetadata.duration;
-    track.requestedBy = trackMetadata.requestedBy;
-
-    // Remove metadata after assigning to avoid memory leaks
-    metadataMap.delete(track.url);
-  }
-});
-
-/*
- * Handles the event when a track starts playing
- * Gets the metadata stored on the queue
- * Sends the message to the channel
- */
-client.player.events.on(GuildQueueEvent.PlayerStart, async (queue, track) => {
-  const { channel } = queue.metadata;
-
-  const embed = new EmbedBuilder()
-    .setDescription(`Now playing: **[${track.title}]**`)
-    .setThumbnail(track.thumbnail || null)
-    .setFooter({ text: `Duration: ${track.duration}` });
-
-  await channel.send({ embeds: [embed] });
-});
-
-/*
- * Handles the event when a track finishes playing
- * Gets the metadata when a track finishes playing
- *  Sends the message to the channel
- */
-client.player.events.on(GuildQueueEvent.PlayerFinish, async (queue, track) => {
-  const { channel } = queue.metadata;
-
-  const embed = new EmbedBuilder()
-    .setDescription(`Finished playing **[${track.title}]**`)
-    .setThumbnail(track.thumbnail || null)
-    .setFooter({ text: `Duration: ${track.duration}` });
-
-  await channel.send({ embeds: [embed] });
-});
-
-client.on(Events.GuildMemberAdd, (member) => {
-  const CHANNEL_ID = "1079103180853497967";
-  console.log(`New Member Joined! ${member}`);
-  const channel = client.channels.cache.get(CHANNEL_ID);
-  if (channel) {
-    channel.send(`New Member Joined! ${member}`);
-    member.send("Welcome To Our Server!");
-  } else {
-    console.log("Channel not found");
-  }
-});
-
-client.on(Events.GuildMemberRemove, async (member) => {
-  const CHANNEL_ID = "1079103180853497967";
-  console.log(`Member Left! ${member}`);
-  const channel = client.channels.cache.get(CHANNEL_ID);
-  if (channel) {
-    channel.send(`Member Left! ${member}`);
-    try {
-      await member.send(`Byeeee!`);
-      console.log(`Sent goodbye message to ${member.displayName}`);
-    } catch (error) {
-      if (error.code === 50007) {
-        console.error(
-          `Cannot send messages to ${member.displayName}:`,
-          error.message
-        );
-      } else {
-        console.error(
-          `Failed to send message to ${member.displayName}:`,
-          error
-        );
-      }
-    }
-  } else {
-    console.log("Channel not found");
-  }
-});
-
-client.login(process.env.TOKEN);
+await client.login(token);
