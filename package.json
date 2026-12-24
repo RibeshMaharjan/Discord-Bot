@@ -11,8 +11,7 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node ./src/index.js",
-    "dev": "node --env-file=.env --watch src/index.js",
-    "command": "node --env-file=.env src/command.js"
+    "dev": "node --env-file=.env --watch src/index.js"
   },
   "keywords": [],
   "author": "",
@@ -25,8 +24,6 @@
     "discord-player": "^7.0.0",
     "discord.js": "^14.16.3",
     "dotenv": "^16.4.7",
-    "ffmpeg": "^0.0.4",
-    "ffmpeg-static": "^5.2.0",
-    "yt-dlp-wrap": "^2.3.12"
+    "ffmpeg-static": "^5.2.0"
   }
 }
