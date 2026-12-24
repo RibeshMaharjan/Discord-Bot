@@ -36,15 +36,18 @@ export default {
       .join("\n");
 
     const currentSong = queue.currentTrack;
+    const currentSongLabel = currentSong
+      ? `\` ${currentSong.title}`
+      : "No song is currently playing.";
 
     // Sends a embed message showing the current song and queue list
     await interaction.reply({
       embeds: [
         new EmbedBuilder()
           .setDescription(
-            `**Currently Playing:**\n\` ${currentSong.title}\n\n**Queue:**\n${queueString}`
+            `**Currently Playing:**\n${currentSongLabel}\n\n**Queue:**\n${queueString}`
           )
-          .setThumbnail(currentSong.thumbnail || undefined),
+          .setThumbnail(currentSong?.thumbnail || null),
       ],
     });
   },

@@ -25,9 +25,14 @@ export default {
       return;
     }
 
-    // Gets the currently playing song from the queue and skips it
     const currentSong = queue.currentTrack;
-    queue.node.skip();
+    if (!currentSong) {
+      return interaction.reply("No song is currently playing.");
+    }
+
+    if (!queue.node.skip()) {
+      return interaction.reply("Could not skip the current song.");
+    }
 
     // Sends a reply with new embed message showing song's details.
     await interaction.reply({
