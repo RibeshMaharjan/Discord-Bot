@@ -1,5 +1,6 @@
 import { useMainPlayer, useQueue } from "discord-player";
 import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
+import { requireQueue } from "../utils/validation.js";
 
 /**
  * This modules defines exit command, allowing user to clear the queue and disconnect the bot.
@@ -20,13 +21,10 @@ export default {
    */
   execute: async ({ interaction }) => {
     const player = useMainPlayer();
-    const queue = useQueue(interaction.guild);
-
-    // Checks if there is a queue, if not, notify the user and return
-    if (!queue) {
-      await interaction.reply("There is no song playing.");
-      return;
-    }
+    const queue = requireQueue(
+      useQueue(interaction.guild),
+      "There is no song playing."
+    );
 
     // Clears the queue and disconnects from the voice channel
     queue.clear();

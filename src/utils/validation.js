@@ -1,0 +1,44 @@
+import { PermissionsBitField } from "discord.js";
+import { CommandError } from "./buildError.js";
+
+export function requirePlaybackVoiceChannel(interaction) {
+  const voiceChannel = interaction.member?.voice?.channel;
+  if (voiceChannel === null || voiceChannel === undefined) {
+    throw new CommandError("You must be in a voice channel.");
+  }
+
+  const botMember = interaction.guild?.members?.me;
+  const botChannelId = botMember?.voice?.channelId;
+  if (
+    botChannelId !== null &&
+    botChannelId !== undefined &&
+    botChannelId !== voiceChannel.id
+  ) {
+    throw new CommandError("I am already playing in a different voice channel!");
+  }
+
+  const permissions = botMember ? voiceChannel.permissionsFor(botMember) : null;
+  if (!permissions?.has(PermissionsBitField.Flags.Connect)) {
+    throw new CommandError("I do not have permission to join your voice channel!");
+  }
+  if (!permissions.has(PermissionsBitField.Flags.Speak)) {
+    throw new CommandError("I do not have permission to speak in your voice channel!");
+  }
+
+  return voiceChannel;
+}
+
+export function requireQueue(queue, message) {
+  if (queue === null || queue === undefined) {
+    throw new CommandError(message);
+  }
+  return queue;
+}
+
+export function requireCurrentTrack(queue) {
+  const track = queue.currentTrack;
+  if (track === null || track === undefined) {
+    throw new CommandError("No song is currently playing.");
+  }
+  return track;
+}

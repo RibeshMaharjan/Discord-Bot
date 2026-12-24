@@ -1,5 +1,6 @@
 import { useQueue } from "discord-player";
 import { SlashCommandBuilder } from "discord.js";
+import { requireCurrentTrack, requireQueue } from "../utils/validation.js";
 
 /**
  * This modules defines nowplaying command, allowing user to view the currently playing song.
@@ -18,21 +19,11 @@ export default {
    * @param {Object} options - Contains the bot client and interaction data.
    */
   execute: async ({ interaction }) => {
-    const queue = useQueue(interaction.guild);
-
-    // Checks if there is a queue, if not, notify the user and return
-    if (!queue) {
-      await interaction.reply("There is no song in the queue.");
-      return;
-    }
-
-    // Get the currently playing song
-    const currentSong = queue.currentTrack;
-
-    // Check if there is a song playing
-    if (!currentSong) {
-      return interaction.reply("No song is currently playing.");
-    }
+    const queue = requireQueue(
+      useQueue(interaction.guild),
+      "There is no song in the queue."
+    );
+    const currentSong = requireCurrentTrack(queue);
     // Send the currently playing song information
     return interaction.reply(
       `Now playing: ${currentSong.title}\n${queue.node.createProgressBar()}`

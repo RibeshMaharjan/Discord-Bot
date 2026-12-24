@@ -6,14 +6,11 @@ import {
 import ytdl from "@distube/ytdl-core";
 
 import { useMainPlayer, useQueue } from "discord-player";
-import {
-  EmbedBuilder,
-  PermissionsBitField,
-  SlashCommandBuilder,
-} from "discord.js";
+import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
 import { getYouTubePlaylistUrl, getYtDlpInfo } from "../music/youtube.js";
 import { CommandError } from "../utils/buildError.js";
 import { handleEventError } from "../utils/errorHandler.js";
+import { requirePlaybackVoiceChannel } from "../utils/validation.js";
 
 const PLAYLIST_ITEMS = "1-10";
 
@@ -47,10 +44,9 @@ export default {
    *Add song to the queue
    */
   execute: async ({ interaction }) => {
-    // Get the player instance, song query and voice channel
-    const player = useMainPlayer();
-
     await interaction.deferReply();
+    requirePlaybackVoiceChannel(interaction);
+    const player = useMainPlayer();
 
     await player.extractors.loadMulti([
       AttachmentExtractor,
@@ -58,45 +54,8 @@ export default {
       SpotifyExtractor,
     ]);
 
-    const voiceChannel = interaction.member.voice.channel;
-
-    // Check if the user is in a voice channel
-    if (!voiceChannel) {
-      await interaction.editReply("Your must be in a voice channel.");
-      return;
-    }
-
-    // Check if the bot is already playing in a different voice channel
-    if (
-      interaction.guild.members.me.voice.channel &&
-      interaction.guild.members.me.voice.channel !== voiceChannel
-    ) {
-      return interaction.editReply(
-        "I am already playing in a different voice channel!"
-      );
-    }
-
-    // Check if the bot has permission to join the voice channel
-    if (
-      !voiceChannel
-        .permissionsFor(interaction.guild.members.me)
-        .has(PermissionsBitField.Flags.Connect)
-    ) {
-      return interaction.editReply(
-        "I do not have permission to join your voice channel!"
-      );
-    }
-
-    // Check if the bot has permission to speak in the voice channel
-    if (
-      !voiceChannel
-        .permissionsFor(interaction.guild.members.me)
-        .has(PermissionsBitField.Flags.Speak)
-    ) {
-      return interaction.editReply(
-        "I do not have permission to speak in your voice channel!"
-      );
-    }
+    // Voice state can change while the extractors load.
+    const voiceChannel = requirePlaybackVoiceChannel(interaction);
 
     if (interaction.options.getString("url")) {
       const url = interaction.options.getString("url");
