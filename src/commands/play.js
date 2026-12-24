@@ -5,12 +5,12 @@ import {
 } from "@discord-player/extractor";
 import ytdl from "@distube/ytdl-core";
 
-import { useMainPlayer, useQueue } from "discord-player";
+import { QueryType, useMainPlayer, useQueue } from "discord-player";
 import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
 import { getYouTubePlaylistUrl, getYtDlpInfo } from "../music/youtube.js";
 import { CommandError } from "../utils/buildError.js";
 import { handleEventError } from "../utils/errorHandler.js";
-import { requirePlaybackVoiceChannel } from "../utils/validation.js";
+import { requirePlaybackVoiceChannel, requireSongSearchText } from "../utils/validation.js";
 
 const PLAYLIST_ITEMS = "1-10";
 
@@ -75,9 +75,11 @@ export default {
 
       await interaction.editReply({ embeds: [embed] });
     } else if (interaction.options.getString("song")) {
-      const query = interaction.options.getString("song", true);
+      const query = requireSongSearchText(interaction.options.getString("song", true));
 
       const result = await player.play(voiceChannel, query, {
+        searchEngine: QueryType.AUTO_SEARCH,
+        blockExtractors: [AttachmentExtractor.identifier],
         nodeOptions: {
           metadata: {
             channel: interaction.channel,

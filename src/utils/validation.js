@@ -1,6 +1,19 @@
 import { PermissionsBitField } from "discord.js";
 import { CommandError } from "./buildError.js";
 
+export function requireSongSearchText(value) {
+  const query = value.trim();
+  if (!query) {
+    throw new CommandError("Enter a song title to search for.");
+  }
+
+  // Discord Player processes extractor prefixes and redirects before applying the search mode.
+  if (URL.canParse(query) || /^\w+:/.test(query) || /^[\\/]{2}/.test(query)) {
+    throw new CommandError("Enter a song title. Use the url or playlist option for YouTube links.");
+  }
+  return query;
+}
+
 function requireMemberVoiceChannel(interaction) {
   const voiceChannel = interaction.member?.voice?.channel;
   if (voiceChannel === null || voiceChannel === undefined) {
