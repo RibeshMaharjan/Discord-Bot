@@ -12,6 +12,8 @@ import {
   SlashCommandBuilder,
 } from "discord.js";
 import { getYouTubePlaylistUrl, getYtDlpInfo } from "../music/youtube.js";
+import { CommandError } from "../utils/buildError.js";
+import { handleEventError } from "../utils/errorHandler.js";
 
 const PLAYLIST_ITEMS = "1-10";
 
@@ -48,6 +50,8 @@ export default {
     // Get the player instance, song query and voice channel
     const player = useMainPlayer();
 
+    await interaction.deferReply();
+
     await player.extractors.loadMulti([
       AttachmentExtractor,
       SoundCloudExtractor,
@@ -55,8 +59,6 @@ export default {
     ]);
 
     const voiceChannel = interaction.member.voice.channel;
-
-    await interaction.deferReply(); // Acknowledge the interaction to avoid timeouts
 
     // Check if the user is in a voice channel
     if (!voiceChannel) {
@@ -99,171 +101,89 @@ export default {
     if (interaction.options.getString("url")) {
       const url = interaction.options.getString("url");
 
-      if (!ytdl.validateURL(url))
-        return void interaction.followUp({
-          content: "Invalid YouTube URL.",
-        });
-
-      try {
-        const metadata = await playSingleSong(url);
-
-        // Send an embed with the video info
-        const embed = new EmbedBuilder()
-          .setDescription(`Added **[${metadata.title}]** to the queue.`)
-          .setThumbnail(metadata.thumbnail || null)
-          .setFooter({ text: `Duration: ${metadata.duration}` });
-
-        await interaction.editReply({ embeds: [embed] });
-      } catch (error) {
-        switch (error.code) {
-          case "ERR_NO_RESULT":
-            console.log(error);
-            await interaction.editReply(
-              `No results found for "${url}". Please try a different search term.`
-            );
-            break;
-          case "InteractionNotReplied":
-            console.log(error);
-            await interaction.editReply(
-              "It seems I didn't respond in time. Please try again."
-            );
-            break;
-          case 10062:
-            console.log(error);
-            await interaction.editReply(
-              "Unknown interaction error. The command might have expired."
-            );
-            break;
-          default:
-            console.log(error);
-            const errorMessage =
-              error.message || "An error occurred while playing the song!";
-            await interaction.editReply(`Error: ${errorMessage}`);
-            break;
-        }
+      if (!ytdl.validateURL(url)) {
+        await interaction.editReply("Invalid YouTube URL.");
+        return;
       }
+
+      const metadata = await playSingleSong(url);
+
+      // Send an embed with the video info
+      const embed = new EmbedBuilder()
+        .setDescription(`Added **[${metadata.title}]** to the queue.`)
+        .setThumbnail(metadata.thumbnail || null)
+        .setFooter({ text: `Duration: ${metadata.duration}` });
+
+      await interaction.editReply({ embeds: [embed] });
     } else if (interaction.options.getString("song")) {
-        const query = interaction.options.getString("song", true);
+      const query = interaction.options.getString("song", true);
 
-      try {
-        const result = await player.play(voiceChannel, query, {
-          nodeOptions: {
-            metadata: { 
-              channel: interaction.channel,
-              customMetadata: new Map(),
-            },
+      const result = await player.play(voiceChannel, query, {
+        nodeOptions: {
+          metadata: {
+            channel: interaction.channel,
+            customMetadata: new Map(),
           },
-        });
-        
-        const embed = new EmbedBuilder()
-          .setDescription(
-            `Added **[${result.track.title}](${result.track.url})** to the queue.`
-          )
-          .setThumbnail(result.track.thumbnail || undefined)
-          .setFooter({ text: `Duration: ${result.track.duration}` });
+        },
+      });
 
-        await interaction.editReply({
-          embeds: [embed],
-        });
-      } catch (error) {
-        switch (error.code) {
-          case "ERR_NO_RESULT":
-            console.log(error);
-            await interaction.editReply(
-              `No results found for "${query}". Please try a different search term.`
-            );
-            break;
-          case "InteractionNotReplied":
-            console.log(error);
-            await interaction.editReply(
-              "It seems I didn't respond in time. Please try again."
-            );
-            break;
-          case 10062:
-            console.log(error);
-            await interaction.editReply(
-              "Unknown interaction error. The command might have expired."
-            );
-            break;
-          default:
-            console.log(error);
-            const errorMessage =
-              error.message || "An error occurred while playing the song!";
-            await interaction.editReply(`Error: ${errorMessage}`);
-            break;
-        }
-      }
+      const embed = new EmbedBuilder()
+        .setDescription(
+          `Added **[${result.track.title}](${result.track.url})** to the queue.`
+        )
+        .setThumbnail(result.track.thumbnail || undefined)
+        .setFooter({ text: `Duration: ${result.track.duration}` });
+
+      await interaction.editReply({
+        embeds: [embed],
+      });
     } else if (interaction.options.getString("playlist")) {
       const url = getYouTubePlaylistUrl(interaction.options.getString("playlist"));
 
-      if (url === null)
-        return void interaction.followUp({
-          content: "Invalid YouTube URL.",
-        });
+      if (url === null) {
+        await interaction.editReply("Invalid YouTube URL.");
+        return;
+      }
 
-      try {
-        const playlist = await getYtDlpInfo(url, [
-          "--flat-playlist", "--yes-playlist", "--playlist-items", PLAYLIST_ITEMS,
-        ]);
+      const playlist = await getYtDlpInfo(url, [
+        "--flat-playlist", "--yes-playlist", "--playlist-items", PLAYLIST_ITEMS,
+      ]);
 
-        const entries = playlist.entries?.filter((entry) => entry?.url);
-        if (!entries?.length) {
-          throw new Error("No videos found for this playlist.");
-        }
+      const entries = playlist.entries?.filter((entry) => entry?.url);
+      if (!entries?.length) {
+        throw new CommandError("No videos found for this playlist.");
+      }
 
-        const errors = [];
-        for (const entry of entries) {
-          try {
-            await playSingleSong(entry.url);
-          } catch (error) {
-            errors.push(error);
-          }
-        }
-
-        const queuedCount = entries.length - errors.length;
-        if (queuedCount === 0) {
-          throw errors[0];
-        }
-
-        // Send an embed with the video info
-        const embed = new EmbedBuilder()
-          .setDescription(`Added **[${playlist.title}]** to the queue.`)
-          .setThumbnail(playlist.thumbnails?.[0]?.url || null)
-          .setFooter({
-            text: errors.length > 0
-              ? `Count: ${queuedCount} (${errors.length} failed)`
-              : `Count: ${queuedCount}`,
-          });
-
-        await interaction.editReply({ embeds: [embed] });
-      } catch (error) {
-        switch (error.code) {
-          case "ERR_NO_RESULT":
-            console.log(error);
-            await interaction.editReply(
-              `No results found for "${url}". Please try a different search term.`
-            );
-            break;
-          case "InteractionNotReplied":
-            console.log(error);
-            await interaction.editReply(
-              "It seems I didn't respond in time. Please try again."
-            );
-            break;
-          case 10062:
-            console.log(error);
-            await interaction.editReply(
-              "Unknown interaction error. The command might have expired."
-            );
-            break;
-          default:
-            console.log(error);
-            const errorMessage =
-              error.message || "An error occurred while playing the song!";
-            await interaction.editReply(`Error: ${errorMessage}`);
-            break;
+      const errors = [];
+      for (const entry of entries) {
+        try {
+          await playSingleSong(entry.url);
+        } catch (error) {
+          errors.push(error);
         }
       }
+
+      const queuedCount = entries.length - errors.length;
+      const errorsToLog = queuedCount === 0 ? errors.slice(1) : errors;
+      for (const error of errorsToLog) {
+        handleEventError(error, "play playlist entry");
+      }
+
+      if (queuedCount === 0) {
+        throw errors[0];
+      }
+
+      // Send an embed with the video info
+      const embed = new EmbedBuilder()
+        .setDescription(`Added **[${playlist.title}]** to the queue.`)
+        .setThumbnail(playlist.thumbnails?.[0]?.url || null)
+        .setFooter({
+          text: errors.length > 0
+            ? `Count: ${queuedCount} (${errors.length} failed)`
+            : `Count: ${queuedCount}`,
+        });
+
+      await interaction.editReply({ embeds: [embed] });
     } else {
       await interaction.editReply(`Please atleast one option`);
       return;
@@ -278,7 +198,7 @@ export default {
         (format) => format.acodec === "opus"
       );
       if (!audioFormat?.url) {
-        throw new Error("No audio stream found for this URL.");
+        throw new CommandError("No audio stream found for this URL.");
       }
 
       const minute = Math.floor(video.duration / 60);
