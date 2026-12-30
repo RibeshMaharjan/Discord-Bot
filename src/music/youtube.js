@@ -29,7 +29,7 @@ export async function getYtDlpInfo(url, args, deadline = Infinity) {
   );
   try {
     const { stdout } = await execFileAsync(binary, [
-      "--no-warnings", "--dump-single-json", ...args, "--", url,
+      "--ignore-config", "--no-warnings", "--dump-single-json", ...args, "--", url,
     ], {
       maxBuffer: YT_DLP_MAX_BUFFER,
       timeout: Math.ceil(Math.min(YT_DLP_TIMEOUT_MS, remainingMs)),
@@ -80,29 +80,36 @@ export function selectYouTubeAudioFormat(formats) {
   return audioOnly ?? combined;
 }
 
-function parseWebUrl(url) {
-  if (!URL.canParse(url)) return null;
+const YOUTUBE_HOST = /^(?:(?:www|m|music|gaming)\.)?youtube\.com$/;
 
+function parseWebUrl(url) {
+  if (typeof url !== "string" || !URL.canParse(url)) return null;
   const parsed = new URL(url);
+  if (parsed.username || parsed.password || parsed.port) return null;
   return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed : null;
 }
 
+function isVideo(parsed) {
+  const { hostname, pathname, searchParams } = parsed;
+  if (hostname === "youtu.be") return /^\/[\w-]{11}\/?$/.test(pathname);
+  if (!YOUTUBE_HOST.test(hostname)) return false;
+  if (pathname !== "/watch") return /^\/(?:embed|v|shorts|live)\/[\w-]{11}\/?$/.test(pathname);
+
+  // ytdl accepts IDs on arbitrary paths and truncates long IDs.
+  const ids = searchParams.getAll("v");
+  return ids.length === 1 && ids[0].length === 11 && ytdl.validateID(ids[0]);
+}
+
 export function getYouTubeVideoUrl(url) {
-  // ytdl checks the video ID and can accept non-web protocols.
   const parsed = parseWebUrl(url);
-  return parsed !== null && ytdl.validateURL(parsed.href) ? parsed.href : null;
+  return parsed && isVideo(parsed) ? parsed.href : null;
 }
 
 export function getYouTubePlaylistUrl(url) {
   const parsed = parseWebUrl(url);
-  if (parsed === null) return null;
-
-  const { hostname, pathname, searchParams } = parsed;
-  const isYouTubeHost =
-    /^(?:(?:www|m|music|gaming)\.)?youtube\.com$/.test(hostname);
-
-  return (
-    Boolean(searchParams.get("list")?.trim()) &&
-    ((isYouTubeHost && pathname === "/playlist") || ytdl.validateURL(parsed.href))
-  ) ? parsed.href : null;
+  if (!parsed) return null;
+  const lists = parsed.searchParams.getAll("list");
+  if (lists.length !== 1 || !/^[\w-]+$/.test(lists[0])) return null;
+  const playlist = YOUTUBE_HOST.test(parsed.hostname) && parsed.pathname === "/playlist";
+  return playlist || isVideo(parsed) ? parsed.href : null;
 }

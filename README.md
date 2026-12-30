@@ -55,7 +55,7 @@ DISCORD_APPLICATION_ID=replace_with_application_id
 
 Startup requires only `TOKEN`. Manual command deployment also requires the numeric `DISCORD_APPLICATION_ID` from the Developer Portal. For testing, uncomment `DISCORD_GUILD_ID` and enter your server ID. Enable Developer Mode in Discord and right-click the server to copy its ID. Do not commit `.env` or share its contents.
 
-YouTube playback needs no cookie configuration. Videos that require account authentication may fail to play.
+YouTube playback ignores local yt-dlp configuration and needs no cookies. Videos that require account authentication may fail to play.
 
 ## Register commands
 
@@ -65,7 +65,7 @@ For local installs, run the deployment script after inviting the bot and wheneve
 bun run deploy-commands
 ```
 
-With `DISCORD_GUILD_ID` set, this replaces the command list for that server. If the variable is omitted, it replaces the global command list. Global command updates can take time to appear. On first joining a server while online, the bot also attempts server-specific registration independently of this setting.
+With `DISCORD_GUILD_ID` set, this replaces the command list for that server. If the variable is omitted, it replaces the global command list. Global command updates can take time to appear. Each time it joins a server while online, the bot also attempts server-specific registration independently of this setting.
 
 ## Run locally
 
@@ -89,7 +89,7 @@ Join a voice channel and use `/play` with exactly one of `song`, `url`, or `play
 | --- | --- |
 | `/play song:<title>` | Search by title. |
 | `/play url:<link>` | Queue a YouTube video. |
-| `/play playlist:<link>` | Queue a YouTube playlist. |
+| `/play playlist:<link>` | Attempt the first 10 playlist entries in order. |
 | `/pause` | Pause or resume playback. |
 | `/skip` | Skip the current track. |
 | `/queue` | Browse queued tracks. |
@@ -102,7 +102,7 @@ Run `/setup announcements channel:#welcome` in the server with **Manage Server**
 
 Join and leave announcements and welcome and goodbye DMs are disabled until a channel is selected. If the server used the previous built-in channel, choose a channel once after deployment.
 
-When the bot joins a server while online, it attempts to post a one-time channel selector. Choose a channel there, or use `/setup announcements`. If no channel is available, it attempts to DM the server owner.
+When the bot joins a server while online, it attempts to post a one-time channel selector. Members with Manage Server can select a text or announcement channel there, or use `/setup announcements`. If no channel is available, it attempts to DM the server owner.
 
 Selections are stored in `data/announcement-channels.json`. Run one bot process per settings file. Keep this file on persistent storage when deploying.
 

@@ -47,64 +47,75 @@ export async function enqueueYouTubeTrack(player, interaction, voiceChannel, str
   const result = await beforeYouTubeDeadline(deadline, () => player.search(streamUrl));
   if (result.isEmpty()) throw new CommandError("No audio stream found for this URL.");
 
+  return enqueueSearchResult(player, interaction, voiceChannel, result, { streamUrl, metadata, deadline });
+}
+
+// Searches and YouTube requests must both recheck voice access while holding the queue lock.
+export async function enqueueSearchResult(player, interaction, voiceChannel, result, options = {}) {
+  const { streamUrl, metadata, deadline = Infinity } = options;
   let queued = false;
   let startingPlayback = false;
-  try {
-    await beforeYouTubeDeadline(deadline, async (signal) => {
-      const queue = useQueue(interaction.guild) ?? player.nodes.create(interaction.guild, {
-        metadata: { channel: interaction.channel, customMetadata: new Map() },
-      });
-      const entry = queue.tasksQueue.acquire({ signal });
-      try {
-        await entry.getTask();
-      } catch (error) {
-        signal.throwIfAborted();
-        throw error;
-      }
 
-      try {
-        function requireActiveRequest() {
-          signal.throwIfAborted();
-          if (performance.now() >= deadline) throw new YouTubeRequestTimeoutError();
-          if (queue.deleted || useQueue(interaction.guild) !== queue) {
-            throw new CommandError("Playback queue is no longer available.");
-          }
-          if (requirePlaybackVoiceChannel(interaction).id !== voiceChannel.id) {
-            throw new CommandError("Your voice channel changed. Please try again.");
-          }
-          if (queue.channel && queue.channel.id !== voiceChannel.id) {
-            throw new CommandError("I am already playing in a different voice channel!");
-          }
-        }
-
-        requireActiveRequest();
-        if (!queue.channel) {
-          // Discord Player reuses the connection timeout for later playback and reconnects.
-          await queue.connect(voiceChannel);
-        }
-
-        // The connect call can finish after the reply. Guard the synchronous queue mutation.
-        requireActiveRequest();
-        const metadataMap = queue.metadata.customMetadata;
-        metadataMap.set(streamUrl, metadata);
-        try {
-          queue.addTrack(result.tracks[0]);
-          queued = true;
-        } finally {
-          // A failed add never emits the event that consumes this metadata.
-          if (metadataMap.get(streamUrl) === metadata) metadataMap.delete(streamUrl);
-        }
-
-        if (!queue.isPlaying()) {
-          startingPlayback = true;
-          await queue.node.play(null);
-          startingPlayback = false;
-        }
-      } finally {
-        // An in-flight connection or playback start still owns the library's queue lock.
-        queue.tasksQueue.release();
-      }
+  async function enqueue(signal) {
+    const queue = useQueue(interaction.guild) ?? player.nodes.create(interaction.guild, {
+      metadata: { channel: interaction.channel, customMetadata: new Map() },
     });
+    const entry = queue.tasksQueue.acquire({ signal });
+    try {
+      await entry.getTask();
+    } catch (error) {
+      signal.throwIfAborted();
+      throw error;
+    }
+
+    try {
+      function requireActiveRequest() {
+        signal.throwIfAborted();
+        if (performance.now() >= deadline) throw new YouTubeRequestTimeoutError();
+        if (queue.deleted || useQueue(interaction.guild) !== queue) {
+          throw new CommandError("Playback queue is no longer available.");
+        }
+        if (requirePlaybackVoiceChannel(interaction).id !== voiceChannel.id) {
+          throw new CommandError("Your voice channel changed. Please try again.");
+        }
+        if (queue.channel && queue.channel.id !== voiceChannel.id) {
+          throw new CommandError("I am already playing in a different voice channel!");
+        }
+      }
+
+      requireActiveRequest();
+      if (!queue.channel) {
+        // Discord Player reuses the connection timeout for later playback and reconnects.
+        await queue.connect(voiceChannel);
+      }
+
+      // The connect call can finish after the reply. Guard the synchronous queue mutation.
+      requireActiveRequest();
+      const metadataMap = metadata ? queue.metadata.customMetadata : null;
+      metadataMap?.set(streamUrl, metadata);
+      try {
+        queue.addTrack(result.playlist ?? result.tracks[0]);
+        queued = true;
+      } finally {
+        // A failed add never emits the event that consumes this metadata.
+        if (metadataMap && metadataMap.get(streamUrl) === metadata) metadataMap.delete(streamUrl);
+      }
+
+      if (!queue.isPlaying()) {
+        startingPlayback = true;
+        await queue.node.play(null);
+        startingPlayback = false;
+      }
+    } finally {
+      // An in-flight connection or playback start still owns the library's queue lock.
+      queue.tasksQueue.release();
+    }
+  }
+
+  if (deadline === Infinity) return enqueue(new AbortController().signal);
+  try {
+    await beforeYouTubeDeadline(deadline, enqueue);
+
     return false;
   } catch (error) {
     if (queued && error instanceof YouTubeRequestTimeoutError) return startingPlayback;

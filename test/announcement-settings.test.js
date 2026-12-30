@@ -104,6 +104,8 @@ test("settings reject malformed files and invalid Discord IDs", async (t) => {
     ["[]", TypeError],
     [JSON.stringify({ invalid: CHANNEL_ID }), TypeError],
     [JSON.stringify({ [GUILD_ID]: 42 }), TypeError],
+    [JSON.stringify({ [GUILD_ID]: "invalid" }), TypeError],
+    [JSON.stringify({ [GUILD_ID]: "18446744073709551616" }), TypeError],
   ]) {
     await writeFile(path, contents);
     await assert.rejects(loadAnnouncementSettings(path), errorType);

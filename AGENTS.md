@@ -56,6 +56,6 @@ Keep bot tokens and any media credentials out of source control and logs. Check 
 
 ## Verification
 
-Use `node --check <file>` for syntax checks and exercise the changed command or event with targeted offline checks where possible. The current `test` script is a placeholder. Live playback and member event checks require a Discord test server. Leave bot startup, Docker builds, and other long-running commands to the user.
+Use `node --check <file>` for syntax checks and exercise the changed command or event with targeted offline checks where possible. Run individual offline test files with `node test/<name>.test.js`. Live playback and member event checks require a Discord test server. Leave bot startup, Docker builds, and other long-running commands to the user.
 
 See [ISSUES.md](ISSUES.md) for known playback, permissions, and deployment issues.

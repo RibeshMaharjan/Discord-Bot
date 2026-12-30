@@ -1,9 +1,10 @@
 import { catchEvent } from "../utils/errorHandler.js";
 import { canSendGuildMessage } from "./memberAnnouncementChannel.js";
-import { ChannelType } from "discord.js";
+import { ActionRowBuilder, ChannelSelectMenuBuilder, ChannelType } from "discord.js";
 
 const ANNOUNCEMENT_CHANNEL_TYPES = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 const SELECT_MENU_CUSTOM_ID = "setup:announcements";
+const pendingOnboarding = new Set();
 
 function compareIds(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -22,54 +23,17 @@ function getSendableAnnouncementChannels(guild) {
   return channels;
 }
 
-function buildSelectMenuOptions(guild) {
-  let channels = getSendableAnnouncementChannels(guild);
+function buildOnboardingMessage() {
+  const menu = new ChannelSelectMenuBuilder()
+    .setCustomId(SELECT_MENU_CUSTOM_ID)
+    .setPlaceholder("Select an announcement channel")
+    .addChannelTypes(...ANNOUNCEMENT_CHANNEL_TYPES);
 
-  // The system channel is a valid choice when the bot can send there.
-  const systemChannel = guild.systemChannel;
-  if (
-    systemChannel &&
-    ANNOUNCEMENT_CHANNEL_TYPES.includes(systemChannel.type) &&
-    canSendGuildMessage(guild, systemChannel) &&
-    !channels.some((channel) => channel.id === systemChannel.id)
-  ) {
-    channels.push(systemChannel);
-  }
-
-  channels.sort((a, b) => compareIds(a.id, b.id));
-  return channels.map((channel) => ({
-    label: channel.name,
-    description: "Announcement channel",
-    value: channel.id,
-  }));
-}
-
-function buildOnboardingMessage(guild) {
-  const options = buildSelectMenuOptions(guild);
-  if (options.length === 0) {
-    return {
-      content:
-        "Thanks for adding me! I could not find a channel where I can post member announcements. " +
-        "Please configure one with /setup announcements in the server.",
-    };
-  }
   return {
     content:
       "Thanks for adding me! To choose where I post member join and leave announcements, " +
       "select a channel below.",
-    components: [
-      {
-        type: 1, // ACTION_ROW
-        components: [
-          {
-            type: 2, // SELECT_MENU
-            custom_id: SELECT_MENU_CUSTOM_ID,
-            name: "Select Announcement Channel",
-            options,
-          },
-        ],
-      },
-    ],
+    components: [new ActionRowBuilder().addComponents(menu).toJSON()],
   };
 }
 
@@ -89,38 +53,38 @@ const sendOwnerDM = catchEvent("Guild owner DM", async (guild, message) => {
   return owner.user.send(message);
 });
 
-async function guildCreate(guild) {
+const sendOnboardingPrompt = catchEvent("Server setup prompt", async (guild) => {
   const settings = guild.client.announcementSettings;
-  if (settings.getChannelId(guild.id)) return;
-  if (settings.isOnboarded(guild.id)) return;
-
-  // Onboarding happens only once per server.
-  await settings.setOnboarded(guild.id);
-
-  // Continue onboarding if slash command registration fails.
-  await registerGuildCommands(guild);
-
-  const message = buildOnboardingMessage(guild);
-
-  // Prefer the system channel, then any sendable text or announcement channel.
-  const systemChannel = guild.systemChannel;
-  if (
-    systemChannel &&
-    ANNOUNCEMENT_CHANNEL_TYPES.includes(systemChannel.type) &&
-    canSendGuildMessage(guild, systemChannel)
-  ) {
-    await systemChannel.send(message);
+  if (settings.getChannelId(guild.id) || settings.isOnboarded(guild.id) || pendingOnboarding.has(guild.id)) {
     return;
   }
 
-  const sendableChannels = getSendableAnnouncementChannels(guild);
-  if (sendableChannels.length > 0) {
-    await sendableChannels[0].send(message);
-    return;
-  }
+  // Reserve the attempt while the persistent flag is being written.
+  pendingOnboarding.add(guild.id);
+  try {
+    await settings.setOnboarded(guild.id);
 
-  // Discord.js exposes no guild.owner property. Save the lookup for the DM fallback.
-  await sendOwnerDM(guild, message);
+    // Prefer the system channel, then any sendable text or announcement channel.
+    const systemChannel = guild.systemChannel;
+    const target = ANNOUNCEMENT_CHANNEL_TYPES.includes(systemChannel?.type) && canSendGuildMessage(guild, systemChannel)
+      ? systemChannel
+      : getSendableAnnouncementChannels(guild)[0];
+    if (target) {
+      await target.send(buildOnboardingMessage());
+      return;
+    }
+
+    // A channel selector needs guild context, so give the owner instructions by DM.
+    await sendOwnerDM(guild, {
+      content:
+        "Thanks for adding me! I could not find a channel where I can post member announcements. " +
+        "Please configure one with /setup announcements in the server.",
+    });
+  } finally {
+    pendingOnboarding.delete(guild.id);
+  }
+});
+
+export default async function guildCreate(guild) {
+  await Promise.all([registerGuildCommands(guild), sendOnboardingPrompt(guild)]);
 }
-
-export default catchEvent("Server setup prompt", guildCreate);

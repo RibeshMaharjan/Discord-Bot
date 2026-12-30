@@ -57,6 +57,7 @@ test("the remaining deadline terminates a stalled subprocess", async () => {
 
 const PLAYLIST_URL = "https://www.youtube.com/playlist?list=example";
 const VIDEO_URL = "https://www.youtube.com/watch?v=abcdefghijk";
+const playlistVideo = (index) => `https://youtu.be/abcdefghij${index}`;
 const STREAM_URL = "https://example.com/audio";
 const VIDEO_JSON = JSON.stringify({
   title: "Example video",
@@ -126,6 +127,7 @@ for (const [name, options, message] of [
   ["url and playlist", { url: VIDEO_URL, playlist: PLAYLIST_URL }, OPTION_ERROR],
   ["all options", { song: "Example song", url: VIDEO_URL, playlist: PLAYLIST_URL }, OPTION_ERROR],
   ["an empty url alongside a song", { song: "Example song", url: "" }, OPTION_ERROR],
+  ["an unrelated path", { url: "https://youtube.com/other?v=abcdefghijk" }, INVALID_YOUTUBE_URL],
   ["an invalid url", { url: "invalid" }, INVALID_YOUTUBE_URL],
   ["a non-web video link", { url: "ftp://www.youtube.com/watch?v=abcdefghijk" }, INVALID_YOUTUBE_URL],
   ["an invalid playlist", { playlist: VIDEO_URL }, INVALID_YOUTUBE_URL],
@@ -173,6 +175,7 @@ test("/play reports missing options before checking voice access", async (t) => 
 });
 
 function assertNoCookieOptions(args) {
+  assert.ok(args.includes("--ignore-config"));
   for (const arg of args) {
     assert.doesNotMatch(arg, /^--cookies(?:-from-browser)?(?:=|$)/);
   }
@@ -185,19 +188,20 @@ test("/play passes the validated video link to yt-dlp without cookie options", a
     assert.equal(args.at(-1), video);
     assert.ok(args.includes("--no-playlist"));
     assertNoCookieOptions(args);
-    callback(null, VIDEO_JSON, "");
+    callback(null, JSON.stringify({ ...JSON.parse(VIDEO_JSON), duration: 65 }), "");
   };
 
   await execute();
-  verifyReply(interaction, "Duration: 0:30");
+  verifyReply(interaction, "Duration: 1:05");
 });
 
 test("/play awaits deferral before loading extractors for a song search", async (t) => {
   const { player, interaction, execute } = setupPlay(t, "song", " Example song ");
   const acknowledgment = Promise.withResolvers();
   interaction.deferReply.mock.mockImplementation(() => acknowledgment.promise);
-  t.mock.method(player, "play", async () => ({
-    track: { title: "Example song", url: STREAM_URL, duration: "0:30" },
+  player.search.mock.mockImplementation(async () => ({
+    isEmpty: () => false,
+    tracks: [{ title: "Example song", url: STREAM_URL, duration: "0:30" }],
   }));
 
   const execution = execute();
@@ -210,8 +214,8 @@ test("/play awaits deferral before loading extractors for a song search", async 
     await execution;
   }
   assert.equal(player.extractors.loadMulti.mock.callCount(), 1);
-  assert.equal(player.play.mock.callCount(), 1);
-  assert.equal(player.play.mock.calls[0].arguments[1], "Example song");
+  assert.equal(player.search.mock.callCount(), 1);
+  assert.equal(player.search.mock.calls[0].arguments[0], "Example song");
   verifyReply(interaction, "Duration: 0:30");
 });
 
@@ -234,16 +238,16 @@ test("playlist continues after a subprocess timeout and reports partial results 
       now = 40_000;
       callback(null, JSON.stringify({
         title: "Example playlist",
-        entries: ["first", "second", "third", "fourth"].map((url) => ({ url })),
+        entries: [playlistVideo(0), playlistVideo(1), playlistVideo(2), playlistVideo(3)].map((url) => ({ url })),
       }), "");
       return;
     }
-    if (url === "first") {
+    if (url === playlistVideo(0)) {
       now = 55_000;
       callback(timeoutError, "", "");
       return;
     }
-    if (url === "second") {
+    if (url === playlistVideo(1)) {
       now = 59_000;
       callback(null, VIDEO_JSON, "");
       return;
@@ -254,7 +258,7 @@ test("playlist continues after a subprocess timeout and reports partial results 
 
   await execute();
 
-  assert.deepEqual(requested, [PLAYLIST_URL, "first", "second", "third"]);
+  assert.deepEqual(requested, [PLAYLIST_URL, playlistVideo(0), playlistVideo(1), playlistVideo(2)]);
   assert.deepEqual(timeouts, [15_000, 15_000, 5_000, 1_000]);
   assert.deepEqual(queue.addTrack.mock.calls.map(({ arguments: args }) => args), [[{ url: STREAM_URL }]]);
   assert.equal(log.mock.callCount(), 1);
@@ -269,15 +273,15 @@ test("a playlist queues audio-only and combined fallbacks and counts unplayable 
   const videos = new Map([
     [PLAYLIST_URL, {
       title: "Mixed formats",
-      entries: ["audio-only", "combined", "video-only"].map((url) => ({ url })),
+      entries: [null, {}, ...[4, 5, 6].map((index) => ({ url: playlistVideo(index) }))],
     }],
-    ["audio-only", {
+    [playlistVideo(4), {
       formats: [{ url: audioUrl, acodec: "mp4a.40.2", vcodec: "none" }],
     }],
-    ["combined", {
+    [playlistVideo(5), {
       formats: [{ url: combinedUrl, acodec: "mp4a.40.2", vcodec: "avc1" }],
     }],
-    ["video-only", {
+    [playlistVideo(6), {
       formats: [{ url: STREAM_URL, acodec: "none", vcodec: "avc1" }],
     }],
   ]);
@@ -297,8 +301,8 @@ test("a playlist queues audio-only and combined fallbacks and counts unplayable 
   assert.deepEqual(player.search.mock.calls.map(({ arguments: args }) => args), [[audioUrl], [combinedUrl]]);
   const queuedUrls = queue.addTrack.mock.calls.map(({ arguments: [track] }) => track.url);
   assert.deepEqual(queuedUrls, [audioUrl, combinedUrl]);
-  assert.equal(log.mock.callCount(), 1);
-  verifyReply(interaction, "Count: 2 (1 failed)");
+  assert.equal(log.mock.callCount(), 3);
+  verifyReply(interaction, "Count: 2 (3 failed)");
 });
 
 test("a single video without playable formats returns the existing command error", async (t) => {
@@ -426,4 +430,32 @@ test("a queue connected to another channel rejects the track before voice state 
   await assert.rejects(execute(), { message: "I am already playing in a different voice channel!" });
   assert.equal(queue.addTrack.mock.callCount(), 0);
   assert.equal(queue.tasksQueue.size, 0);
+});
+
+test("song search cannot enqueue after the bot joins another channel", async (t) => {
+  const { player, queue, interaction, execute } = setupPlay(t, "song", "Example");
+  player.search.mock.mockImplementation(async () => {
+    interaction.guild.members.me.voice = { channelId: "other" };
+    return { isEmpty: () => false, tracks: [{ title: "Example" }] };
+  });
+  await assert.rejects(execute(), /different voice channel/);
+  assert.equal(queue.addTrack.mock.callCount(), 0);
+  assert.equal(queue.tasksQueue.entries.length, 0);
+});
+
+test("pause reports idle and failed state changes", async (t) => {
+  const { default: pause } = await import("../src/commands/pause.js");
+  const { player, queue, interaction } = setupPlay(t, "song", "Example");
+  interaction.guild.members.me.voice = { channelId: queue.channel.id };
+  interaction.reply = (message) => message;
+  queue.node.isPaused = () => false;
+  queue.node.pause = () => false;
+  queue.node.resume = () => false;
+  const run = () => player.context.provide({ guild: interaction.guild }, () => pause.execute({ interaction }));
+  t.mock.method(player.queues, "get", () => queue);
+  assert.match(await run(), /No song/);
+  queue.currentTrack = { title: "Track" };
+  assert.match(await run(), /Could not/);
+  queue.node.isPaused = () => true;
+  assert.match(await run(), /Could not/);
 });

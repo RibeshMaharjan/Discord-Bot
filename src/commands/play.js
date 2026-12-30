@@ -16,6 +16,7 @@ import {
 } from "../music/youtube.js";
 import {
   beforeYouTubeDeadline,
+  enqueueSearchResult,
   enqueueYouTubeTrack,
   YouTubeRequestTimeoutError,
 } from "../music/youtube-playback.js";
@@ -105,23 +106,20 @@ export default {
 
       await interaction.editReply({ embeds: [embed] });
     } else if (option === "song") {
-      const result = await player.play(voiceChannel, input, {
+      const result = await player.search(input, {
         searchEngine: QueryType.AUTO_SEARCH,
         blockExtractors: [AttachmentExtractor.identifier],
-        nodeOptions: {
-          metadata: {
-            channel: interaction.channel,
-            customMetadata: new Map(),
-          },
-        },
       });
+      if (result.isEmpty()) throw new CommandError("No results found. Please try a different search term.");
+      await enqueueSearchResult(player, interaction, voiceChannel, result);
+      const [track] = result.tracks;
 
       const embed = new EmbedBuilder()
         .setDescription(
-          `Added **[${result.track.title}](${result.track.url})** to the queue.`
+          `Added **[${track.title}](${track.url})** to the queue.`
         )
-        .setThumbnail(result.track.thumbnail || undefined)
-        .setFooter({ text: `Duration: ${result.track.duration}` });
+        .setThumbnail(track.thumbnail || undefined)
+        .setFooter({ text: `Duration: ${track.duration}` });
 
       await interaction.editReply({
         embeds: [embed],
@@ -140,8 +138,8 @@ export default {
       }
       if (performance.now() >= deadline) throw new YouTubeRequestTimeoutError();
 
-      const entries = playlist.entries?.filter((entry) => entry?.url);
-      if (!entries?.length) {
+      const entries = playlist.entries;
+      if (!Array.isArray(entries) || !entries.length) {
         throw new CommandError("No videos found for this playlist.");
       }
 
@@ -151,7 +149,9 @@ export default {
       for (const entry of entries) {
         if (performance.now() >= deadline) break;
         try {
-          ({ startupTimedOut } = await playSingleSong(entry.url));
+          const videoUrl = getYouTubeVideoUrl(entry?.url);
+          if (!videoUrl) throw new CommandError("Invalid playlist entry.");
+          ({ startupTimedOut } = await playSingleSong(videoUrl));
           queuedCount++;
           if (startupTimedOut) break;
         } catch (error) {
@@ -207,11 +207,11 @@ export default {
       }
 
       const minute = Math.floor(video.duration / 60);
-      const second = video.duration % 60;
+      const second = String(Math.floor(video.duration % 60)).padStart(2, "0");
       const metadata = {
         title: video.title,
         thumbnail: video.thumbnail || null,
-        duration: `${minute}:${second}`,
+        duration: Number.isFinite(video.duration) ? `${minute}:${second}` : "Unknown",
         requestedBy: interaction.user,
       };
 

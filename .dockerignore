@@ -5,7 +5,9 @@ Dockerfile
 .git
 .gitignore
 .husky
-.env
+**/.env
+**/.env.*
+**/*.env
+**/cookies.txt
 data/
-cookies.txt
 docker-compose*

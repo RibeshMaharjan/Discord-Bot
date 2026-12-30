@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ChannelType, PermissionsBitField, SlashCommandBuilder } from "discord.js";
+import { ChannelType, ComponentType, PermissionsBitField, SlashCommandBuilder } from "discord.js";
 import guildCreate from "../src/events/guildCreate.js";
 import interactionCreate from "../src/events/interactionCreate.js";
 
@@ -75,12 +75,13 @@ test("guildCreate posts an onboarding prompt with a select menu to the system ch
   const channelSend = t.mock.fn();
   const settings = createSettings();
   const systemChannel = makeChannel("sys", "home", { send: systemSend });
-  const channel = makeChannel("chan-1", "home", { send: channelSend });
+  const channels = Array.from({ length: 26 }, (_, index) =>
+    makeChannel(`channel-${index}`, "home", { send: channelSend })
+  );
   const fetchOwner = t.mock.fn();
-  const guild = mockGuild({ id: "home", channels: [channel], settings, systemChannel, fetchOwner });
+  const guild = mockGuild({ id: "home", channels, settings, systemChannel, fetchOwner });
 
-  await guildCreate(guild);
-  await guildCreate(guild);
+  await Promise.all([guildCreate(guild), guildCreate(guild)]);
 
   assert.equal(systemSend.mock.callCount(), 1);
   assert.equal(channelSend.mock.callCount(), 0);
@@ -91,11 +92,12 @@ test("guildCreate posts an onboarding prompt with a select menu to the system ch
   assert.match(message.content, /Thanks for adding me/);
   assert.ok(Array.isArray(message.components));
   const row = message.components[0];
-  assert.equal(row.type, 1);
+  assert.equal(row.type, ComponentType.ActionRow);
   const menu = row.components[0];
   assert.equal(menu.custom_id, SELECT_MENU_CUSTOM_ID);
-  assert.equal(menu.options.length, 2);
-  assert.deepEqual(menu.options.map((option) => option.value), ["chan-1", "sys"]);
+  assert.equal(menu.type, ComponentType.ChannelSelect);
+  assert.deepEqual(menu.channel_types, [ChannelType.GuildText, ChannelType.GuildAnnouncement]);
+  assert.equal(menu.options, undefined);
 });
 
 test("guildCreate falls back to the first sendable channel when the system channel is unavailable", async (t) => {
@@ -152,21 +154,24 @@ test("guildCreate registers the slash commands for the guild", async (t) => {
   assert.equal(commandList[0].name, "setup");
 });
 
-test("guildCreate continues onboarding after command registration fails", async (t) => {
+test("guildCreate retries registration after a failed attempt without repeating onboarding", async (t) => {
   const logger = t.mock.method(console, "error", () => {});
   const send = t.mock.fn();
   const guild = mockGuild({
     commands: new Map([["setup", { data: { name: "setup" } }]]),
     systemChannel: makeChannel("system", "home", { send }),
   });
-  guild.commands = {
-    async set() {
+  const set = t.mock.fn(async () => {
+    if (set.mock.callCount() === 0) {
       throw Object.assign(new Error("private registration details"), { code: "ECONNRESET" });
-    },
-  };
+    }
+  });
+  guild.commands = { set };
 
   await guildCreate(guild);
+  await guildCreate(guild);
 
+  assert.equal(set.mock.callCount(), 2);
   assert.equal(send.mock.callCount(), 1);
   assert.deepEqual(logger.mock.calls.map((call) => call.arguments), [
     ["Guild command registration failed (ECONNRESET)."],

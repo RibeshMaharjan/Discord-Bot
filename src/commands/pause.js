@@ -32,9 +32,10 @@ export default {
 
     requirePlaybackControlAccess(interaction);
 
-    // Invert the pause state
+    if (!timeline.track) return interaction.reply("No song is currently playing.");
     const wasPaused = timeline.paused;
-    wasPaused ? timeline.resume() : timeline.pause();
+    const changed = wasPaused ? timeline.resume() : timeline.pause();
+    if (!changed) return interaction.reply("Could not change playback state.");
 
     // If the timeline was previously paused, the queue is now back to playing
     return interaction.reply(

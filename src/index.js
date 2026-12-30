@@ -1,5 +1,5 @@
 import { Player } from "discord-player";
-import { Client, Events, GatewayIntentBits } from "discord.js";
+import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
 import { loadAnnouncementSettings } from "./announcement-settings.js";
 import { getBotToken } from "./config.js";
 import guildCreate from "./events/guildCreate.js";
@@ -18,6 +18,8 @@ const client = new Client({
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildVoiceStates,
   ],
+  // Discord.js needs a partial to emit departures for uncached members.
+  partials: [Partials.GuildMember],
 });
 
 client.commands = await loadCommands();

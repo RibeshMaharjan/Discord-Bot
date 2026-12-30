@@ -1,21 +1,15 @@
+import { requireDiscordId } from "./utils/discordId.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const DEFAULT_SETTINGS_PATH = new URL("../data/announcement-channels.json", import.meta.url);
-const DISCORD_ID = /^[1-9]\d{0,19}$/;
-const MAX_DISCORD_ID = 18_446_744_073_709_551_615n;
-
-function requireDiscordId(id, label) {
-  if (typeof id !== "string" || !DISCORD_ID.test(id) || BigInt(id) > MAX_DISCORD_ID) {
-    throw new TypeError(`${label} must be a Discord ID string.`);
-  }
-}
 
 function toEntry(value, guildId) {
   if (typeof value === "string") {
     // Legacy flat storage: guild id -> channel id.
+    requireDiscordId(value, "Stored channel ID");
     return { channelId: value, onboarded: false };
   }
   if (value === null || typeof value !== "object" || Array.isArray(value)) {

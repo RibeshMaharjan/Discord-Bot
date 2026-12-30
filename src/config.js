@@ -1,3 +1,4 @@
+import { requireDiscordId } from "./utils/discordId.js";
 import { config } from "dotenv";
 
 config();
@@ -12,14 +13,8 @@ export function getBotToken() {
 export function getCommandDeploymentConfig() {
   const applicationId = process.env.DISCORD_APPLICATION_ID?.trim();
   const guildId = process.env.DISCORD_GUILD_ID?.trim();
-  const discordId = /^[1-9]\d{0,19}$/;
-
-  if (!applicationId || !discordId.test(applicationId)) {
-    throw new Error("DISCORD_APPLICATION_ID must be a Discord ID.");
-  }
-  if (guildId !== undefined && !discordId.test(guildId)) {
-    throw new Error("DISCORD_GUILD_ID must be a Discord ID.");
-  }
+  requireDiscordId(applicationId, "DISCORD_APPLICATION_ID");
+  if (guildId !== undefined) requireDiscordId(guildId, "DISCORD_GUILD_ID");
 
   return { token: getBotToken(), applicationId, guildId };
 }
