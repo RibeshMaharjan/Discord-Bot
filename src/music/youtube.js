@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { CommandError } from "../utils/buildError.js";
+import { getRequestDeadline, getRequestSignal } from "../utils/request-context.js";
 
 const YT_DLP_MAX_BUFFER = 1024 * 1024 * 1024;
 const YT_DLP_TIMEOUT_MS = 15_000;
@@ -17,7 +18,18 @@ export class YouTubeExtractionTimeoutError extends CommandError {
   }
 }
 
-export async function getYtDlpInfo(url, args) {
+export async function getYtDlpInfo(
+  url,
+  args,
+  deadline = getRequestDeadline(),
+  signal = getRequestSignal()
+) {
+  signal?.throwIfAborted();
+  const remainingMs = deadline - performance.now();
+  if (remainingMs <= 0) {
+    throw new YouTubeExtractionTimeoutError();
+  }
+
   const binary = path.resolve(
     process.env.YTDLP_DIR || ytDlpBinDir,
     process.env.YTDLP_FILENAME || (process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp")
@@ -29,11 +41,13 @@ export async function getYtDlpInfo(url, args) {
       "--no-warnings", "--dump-single-json", ...args, "--", url,
     ], {
       maxBuffer: YT_DLP_MAX_BUFFER,
-      timeout: YT_DLP_TIMEOUT_MS,
+      timeout: Math.ceil(Math.min(YT_DLP_TIMEOUT_MS, remainingMs)),
       killSignal: "SIGKILL",
+      signal,
     });
     return JSON.parse(stdout);
   } catch (error) {
+    signal?.throwIfAborted();
     if (error.killed === true && error.signal === "SIGKILL" && error.code === null) {
       throw new YouTubeExtractionTimeoutError();
     }

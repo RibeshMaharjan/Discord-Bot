@@ -8,6 +8,7 @@ import { AsyncQueue, Player } from "discord-player";
 import { Client, GatewayIntentBits } from "discord.js";
 import interactionCreate from "../src/events/interactionCreate.js";
 import { CommandError } from "../src/utils/buildError.js";
+import logger from "../src/utils/logger.js";
 
 const execFile = childProcess.execFile;
 let runExtractor;
@@ -26,6 +27,7 @@ syncBuiltinESMExports();
 const { getYtDlpInfo, YouTubeExtractionTimeoutError } = await import("../src/music/youtube.js");
 const { YouTubeRequestTimeoutError } = await import("../src/music/youtube-playback.js");
 const { default: playCommand } = await import("../src/commands/play.js");
+const { runWithRequestContext } = await import("../src/utils/request-context.js");
 childProcess.execFile = execFile;
 syncBuiltinESMExports();
 
@@ -64,12 +66,21 @@ test("cancelling playback kills active extraction and preserves the cancellation
     exit = new Promise((resolve) => child.once("exit", (...result) => resolve(result)));
   };
 
-  const extraction = getYtDlpInfo("example", [], Infinity);
+  const extraction = runWithRequestContext(
+    { signal: controller.signal },
+    () => getYtDlpInfo("example", [], Infinity)
+  );
   controller.abort(reason);
   await assert.rejects(extraction, (error) => error === reason);
   assert.deepEqual(await exit, [null, "SIGTERM"]);
   runExtractor = () => assert.fail("A cancelled request must prevent a subprocess from starting.");
-  await assert.rejects(getYtDlpInfo("example", [], Infinity), (error) => error === reason);
+  await assert.rejects(
+    runWithRequestContext(
+      { signal: controller.signal },
+      () => getYtDlpInfo("example", [], Infinity)
+    ),
+    (error) => error === reason
+  );
 });
 
 const PLAYLIST_URL = "https://www.youtube.com/playlist?list=example";
@@ -155,7 +166,7 @@ for (const [name, options, message] of [
   test(`/play rejects ${name} before loading extractors and awaits the error reply`, async (t) => {
     const { player, queue, interaction } = setupPlay(t);
     t.mock.method(player, "play", async () => assert.fail("Invalid options must stop playback."));
-    t.mock.method(console, "error", () => {});
+    t.mock.method(logger, "error", () => {});
     const reply = Promise.withResolvers();
     interaction.client = { commands: new Map([["play", { default: playCommand }]]) };
     interaction.commandName = "play";
@@ -239,7 +250,7 @@ test("/play awaits deferral before loading extractors for a song search", async 
 
 test("playlist continues after a subprocess timeout and reports partial results at the deadline", async (t) => {
   const { player, queue, interaction, execute } = setupPlay(t, "playlist", PLAYLIST_URL);
-  const log = t.mock.method(console, "error", () => {});
+  const log = t.mock.method(logger, "error", () => {});
   let now = 0;
   t.mock.method(performance, "now", () => now);
   player.extractors.loadMulti.mock.mockImplementation(async () => { now = 39_000; });
@@ -285,7 +296,7 @@ test("playlist continues after a subprocess timeout and reports partial results 
 
 test("a playlist queues audio-only and combined fallbacks and counts unplayable entries", async (t) => {
   const { player, queue, interaction, execute } = setupPlay(t, "playlist", PLAYLIST_URL);
-  const log = t.mock.method(console, "error", () => {});
+  const log = t.mock.method(logger, "error", () => {});
   const audioUrl = "https://example.com/audio-only";
   const combinedUrl = "https://example.com/combined";
   const videos = new Map([
