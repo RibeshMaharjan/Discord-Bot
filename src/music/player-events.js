@@ -1,14 +1,17 @@
 import { GuildQueueEvent } from "discord-player";
 import { EmbedBuilder } from "discord.js";
 import { catchEvent, handleEventError } from "../utils/errorHandler.js";
+import logger from "../utils/logger.js";
 
 export function registerPlayerEvents(player) {
-  player.events.on(GuildQueueEvent.Error, (_queue, error) =>
-    handleEventError(error, "Player queue")
-  );
-  player.events.on(GuildQueueEvent.PlayerError, (_queue, error) =>
-    handleEventError(error, "Player stream")
-  );
+  player.events.on(GuildQueueEvent.Error, (_queue, error) => {
+    handleEventError(error, "Player queue");
+    logger.error("Player queue error", { queueId: _queue.id, error });
+  });
+  player.events.on(GuildQueueEvent.PlayerError, (_queue, error) => {
+    handleEventError(error, "Player stream");
+    logger.error("Player stream error", { queueId: _queue.id, error });
+  });
   player.events.on(
     GuildQueueEvent.AudioTrackAdd,
     catchEvent("Track metadata", (queue, track) => {
@@ -31,6 +34,7 @@ export function registerPlayerEvents(player) {
   player.events.on(
     GuildQueueEvent.PlayerStart,
     catchEvent("Player start notification", async (queue, track) => {
+      logger.info("Player start", { queueId: queue.id, trackTitle: track.title });
       const { channel } = queue.metadata;
 
       const embed = new EmbedBuilder()
@@ -45,6 +49,7 @@ export function registerPlayerEvents(player) {
   player.events.on(
     GuildQueueEvent.PlayerFinish,
     catchEvent("Player finish notification", async (queue, track) => {
+      logger.info("Player finish", { queueId: queue.id, trackTitle: track.title });
       const { channel } = queue.metadata;
 
       const embed = new EmbedBuilder()

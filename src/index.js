@@ -12,6 +12,7 @@ import { registerPlayerEvents } from "./music/player-events.js";
 import { createShutdown } from "./shutdown.js";
 import { catchAsync } from "./utils/catchAsync.js";
 import { handleEventError, handleLoginError } from "./utils/errorHandler.js";
+import logger from "./utils/logger.js";
 
 const token = getBotToken();
 const client = new Client({
@@ -27,6 +28,8 @@ const client = new Client({
 client.commands = await loadCommands();
 client.announcementSettings = await loadAnnouncementSettings();
 client.player = new Player(client);
+
+logger.info("Bot startup", { tokenLength: token.length });
 
 const lifecycle = createShutdown({ client, player: client.player, stopPlaybackRequests });
 client.on(Events.InteractionCreate, lifecycle.track("Interaction handler", interactionCreate));
@@ -56,3 +59,5 @@ const login = catchAsync(
 );
 // Discord.js can still open sockets while login is pending.
 await lifecycle.track("Discord login", login)();
+
+logger.info("Bot login complete");

@@ -1,15 +1,18 @@
 import { DiscordjsErrorCodes } from "discord.js";
 import { buildError } from "./buildError.js";
 import { catchAsync } from "./catchAsync.js";
+import { createLogger } from "../utils/logger.js";
+
+const errorHandlerLogger = createLogger("errorHandler");
 
 function logError(operation, code) {
-  console.error(`${operation} failed (${code}).`);
+  errorHandlerLogger.error(operation, code);
 }
 
 export function handleEventError(error, operation) {
   const { code } = buildError(error);
   if (code === "50007") {
-    console.error(`${operation} could not deliver a DM (${code}).`);
+    errorHandlerLogger.error(`${operation} could not deliver a DM (${code}).`, error);
     return;
   }
   logError(operation, code);

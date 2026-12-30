@@ -17,13 +17,7 @@ export class YouTubeExtractionTimeoutError extends CommandError {
   }
 }
 
-export async function getYtDlpInfo(url, args, deadline = Infinity, signal) {
-  signal?.throwIfAborted();
-  const remainingMs = deadline - performance.now();
-  if (remainingMs <= 0) {
-    throw new YouTubeExtractionTimeoutError();
-  }
-
+export async function getYtDlpInfo(url, args) {
   const binary = path.resolve(
     process.env.YTDLP_DIR || ytDlpBinDir,
     process.env.YTDLP_FILENAME || (process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp")
@@ -35,13 +29,11 @@ export async function getYtDlpInfo(url, args, deadline = Infinity, signal) {
       "--no-warnings", "--dump-single-json", ...args, "--", url,
     ], {
       maxBuffer: YT_DLP_MAX_BUFFER,
-      timeout: Math.ceil(Math.min(YT_DLP_TIMEOUT_MS, remainingMs)),
+      timeout: YT_DLP_TIMEOUT_MS,
       killSignal: "SIGKILL",
-      signal,
     });
     return JSON.parse(stdout);
   } catch (error) {
-    signal?.throwIfAborted();
     if (error.killed === true && error.signal === "SIGKILL" && error.code === null) {
       throw new YouTubeExtractionTimeoutError();
     }

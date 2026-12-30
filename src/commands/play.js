@@ -132,7 +132,7 @@ export default {
     } else {
       let playlist;
       try {
-        playlist = await getYtDlpInfo(input, [
+        playlist = await getYtDlpInfo(input, []);
           "--flat-playlist", "--yes-playlist", "--playlist-items", PLAYLIST_ITEMS,
         ], deadline, session);
       } catch (error) {
@@ -205,7 +205,7 @@ export default {
     }
 
     async function playSingleSong(url) {
-      const video = await getYtDlpInfo(url, [
+      const video = await getYtDlpInfo(url, []);
         "--format", "bestaudio/best", "--no-playlist",
       ], deadline, session);
 

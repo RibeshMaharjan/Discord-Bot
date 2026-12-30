@@ -64,12 +64,12 @@ test("cancelling playback kills active extraction and preserves the cancellation
     exit = new Promise((resolve) => child.once("exit", (...result) => resolve(result)));
   };
 
-  const extraction = getYtDlpInfo("example", [], Infinity, controller.signal);
+  const extraction = getYtDlpInfo("example", [], Infinity);
   controller.abort(reason);
   await assert.rejects(extraction, (error) => error === reason);
   assert.deepEqual(await exit, [null, "SIGTERM"]);
   runExtractor = () => assert.fail("A cancelled request must prevent a subprocess from starting.");
-  await assert.rejects(getYtDlpInfo("example", [], Infinity, controller.signal), (error) => error === reason);
+  await assert.rejects(getYtDlpInfo("example", [], Infinity), (error) => error === reason);
 });
 
 const PLAYLIST_URL = "https://www.youtube.com/playlist?list=example";

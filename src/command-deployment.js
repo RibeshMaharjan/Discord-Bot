@@ -2,6 +2,7 @@ import { ApplicationCommandType, Routes } from "discord.js";
 import { isDeepStrictEqual } from "node:util";
 import { requireDiscordId } from "./utils/discordId.js";
 import { handleEventError } from "./utils/errorHandler.js";
+import logger from "./utils/logger.js";
 
 function syncTargets(args) {
   if (args.length !== 2 || args[0] !== "--sync-guilds") {
@@ -28,7 +29,7 @@ export async function deployCommands(rest, { applicationId, guildId }, definitio
       ? Routes.applicationGuildCommands(applicationId, guildId)
       : Routes.applicationCommands(applicationId);
     await rest.put(route, { body: definitions });
-    console.log(`Registered ${definitions.length} slash commands.`);
+    logger.info("Command deployment", { applicationId, guildId, commands: definitions.length });
     return;
   }
 

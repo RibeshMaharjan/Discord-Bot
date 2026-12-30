@@ -1,4 +1,5 @@
 import { handleEventError } from "./utils/errorHandler.js";
+import logger from "./utils/logger.js";
 
 const SHUTDOWN_TIMEOUT_MS = 25_000;
 
@@ -38,10 +39,11 @@ export function createShutdown({
   function shutdown() {
     if (completion) return completion;
     const deadline = setTimeout(() => {
-      console.error("Bot shutdown timed out.");
+      logger.error("Bot shutdown timed out");
       runtime.exit(1);
     }, timeoutMs);
     completion = Promise.resolve().then(async () => {
+      logger.info("Starting shutdown sequence");
       await cleanup("Playback cancellation", stopPlaybackRequests);
       await cleanup("Player cleanup", destroyPlayer);
       // Keep Discord available until accepted handlers finish saving and replying.
@@ -49,6 +51,7 @@ export function createShutdown({
       await cleanup("Discord client cleanup", () => client.destroy());
       // Detached work can still hold the event loop after both clients close.
       deadline.unref();
+      logger.info("Bot shutdown complete");
     });
     return completion;
   }
