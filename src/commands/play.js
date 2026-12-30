@@ -3,12 +3,12 @@ import {
   SoundCloudExtractor,
   SpotifyExtractor,
 } from "@discord-player/extractor";
-import ytdl from "@distube/ytdl-core";
 
 import { QueryType, useMainPlayer } from "discord-player";
 import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
 import {
   getYouTubePlaylistUrl,
+  getYouTubeVideoUrl,
   getYtDlpInfo,
   selectYouTubeAudioFormat,
   YOUTUBE_REQUEST_TIMEOUT_MS,
@@ -57,12 +57,25 @@ export default {
    */
   execute: async ({ interaction }) => {
     await interaction.deferReply();
+    const suppliedOptions = ["song", "url", "playlist"]
+      .map((name) => [name, interaction.options.getString(name)])
+      .filter(([, value]) => value !== null && value !== undefined);
+    if (suppliedOptions.length !== 1) {
+      throw new CommandError("Provide exactly one option: song, url, or playlist.");
+    }
+
+    const [[option, value]] = suppliedOptions;
+    let input;
+    // Reject invalid input before extractor loading can delay or mask the error.
+    if (option === "song") {
+      input = requireSongSearchText(value);
+    } else {
+      input = option === "playlist" ? getYouTubePlaylistUrl(value) : getYouTubeVideoUrl(value);
+      if (input === null) throw new CommandError("Invalid YouTube URL.");
+    }
+
     requirePlaybackVoiceChannel(interaction);
     const player = useMainPlayer();
-    const urlOption = interaction.options.getString("url");
-    const songOption = interaction.options.getString("song");
-    const playlistOption = interaction.options.getString("playlist");
-    const isYouTubeRequest = Boolean(urlOption || (!songOption && playlistOption));
     const deadline = performance.now() + YOUTUBE_REQUEST_TIMEOUT_MS;
 
     const loadExtractors = () => player.extractors.loadMulti([
@@ -70,7 +83,7 @@ export default {
       SoundCloudExtractor,
       SpotifyExtractor,
     ]);
-    if (isYouTubeRequest) {
+    if (option === "url" || option === "playlist") {
       await beforeYouTubeDeadline(deadline, loadExtractors);
     } else {
       await loadExtractors();
@@ -79,15 +92,8 @@ export default {
     // Voice state can change while the extractors load.
     const voiceChannel = requirePlaybackVoiceChannel(interaction);
 
-    if (urlOption) {
-      const url = urlOption;
-
-      if (!ytdl.validateURL(url)) {
-        await interaction.editReply("Invalid YouTube URL.");
-        return;
-      }
-
-      const { metadata, startupTimedOut } = await playSingleSong(url);
+    if (option === "url") {
+      const { metadata, startupTimedOut } = await playSingleSong(input);
 
       // Send an embed with the video info
       const embed = new EmbedBuilder()
@@ -98,10 +104,8 @@ export default {
         });
 
       await interaction.editReply({ embeds: [embed] });
-    } else if (songOption) {
-      const query = requireSongSearchText(interaction.options.getString("song", true));
-
-      const result = await player.play(voiceChannel, query, {
+    } else if (option === "song") {
+      const result = await player.play(voiceChannel, input, {
         searchEngine: QueryType.AUTO_SEARCH,
         blockExtractors: [AttachmentExtractor.identifier],
         nodeOptions: {
@@ -122,17 +126,10 @@ export default {
       await interaction.editReply({
         embeds: [embed],
       });
-    } else if (playlistOption) {
-      const url = getYouTubePlaylistUrl(playlistOption);
-
-      if (url === null) {
-        await interaction.editReply("Invalid YouTube URL.");
-        return;
-      }
-
+    } else {
       let playlist;
       try {
-        playlist = await getYtDlpInfo(url, [
+        playlist = await getYtDlpInfo(input, [
           "--flat-playlist", "--yes-playlist", "--playlist-items", PLAYLIST_ITEMS,
         ], deadline);
       } catch (error) {
@@ -197,9 +194,6 @@ export default {
         });
 
       await interaction.editReply({ embeds: [embed] });
-    } else {
-      await interaction.editReply(`Please atleast one option`);
-      return;
     }
 
     async function playSingleSong(url) {

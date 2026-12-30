@@ -80,17 +80,29 @@ export function selectYouTubeAudioFormat(formats) {
   return audioOnly ?? combined;
 }
 
-export function getYouTubePlaylistUrl(url) {
+function parseWebUrl(url) {
   if (!URL.canParse(url)) return null;
 
   const parsed = new URL(url);
-  const { protocol, hostname, pathname, searchParams } = parsed;
+  return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed : null;
+}
+
+export function getYouTubeVideoUrl(url) {
+  // ytdl checks the video ID and can accept non-web protocols.
+  const parsed = parseWebUrl(url);
+  return parsed !== null && ytdl.validateURL(parsed.href) ? parsed.href : null;
+}
+
+export function getYouTubePlaylistUrl(url) {
+  const parsed = parseWebUrl(url);
+  if (parsed === null) return null;
+
+  const { hostname, pathname, searchParams } = parsed;
   const isYouTubeHost =
     /^(?:(?:www|m|music|gaming)\.)?youtube\.com$/.test(hostname);
 
   return (
-    (protocol === "https:" || protocol === "http:") &&
-    Boolean(searchParams.get("list")) &&
+    Boolean(searchParams.get("list")?.trim()) &&
     ((isYouTubeHost && pathname === "/playlist") || ytdl.validateURL(parsed.href))
   ) ? parsed.href : null;
 }

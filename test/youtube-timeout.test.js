@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { test } from "node:test";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { promisify } from "node:util";
 import { AsyncQueue, Player } from "discord-player";
 import { Client, GatewayIntentBits } from "discord.js";
+import interactionCreate from "../src/events/interactionCreate.js";
 import { CommandError } from "../src/utils/buildError.js";
 
 const execFile = childProcess.execFile;
@@ -113,6 +115,98 @@ function verifyReply(interaction, footer) {
   const [{ embeds }] = interaction.editReply.mock.calls[0].arguments;
   assert.equal(embeds[0].toJSON().footer.text, footer);
 }
+
+const OPTION_ERROR = "Provide exactly one option: song, url, or playlist.";
+const INVALID_YOUTUBE_URL = "Invalid YouTube URL.";
+
+for (const [name, options, message] of [
+  ["no options", {}, OPTION_ERROR],
+  ["song and url", { song: "Example song", url: VIDEO_URL }, OPTION_ERROR],
+  ["song and playlist", { song: "Example song", playlist: PLAYLIST_URL }, OPTION_ERROR],
+  ["url and playlist", { url: VIDEO_URL, playlist: PLAYLIST_URL }, OPTION_ERROR],
+  ["all options", { song: "Example song", url: VIDEO_URL, playlist: PLAYLIST_URL }, OPTION_ERROR],
+  ["an empty url alongside a song", { song: "Example song", url: "" }, OPTION_ERROR],
+  ["an invalid url", { url: "invalid" }, INVALID_YOUTUBE_URL],
+  ["a non-web video link", { url: "ftp://www.youtube.com/watch?v=abcdefghijk" }, INVALID_YOUTUBE_URL],
+  ["an invalid playlist", { playlist: VIDEO_URL }, INVALID_YOUTUBE_URL],
+  ["a blank playlist ID", { playlist: "https://www.youtube.com/playlist?list=%20" }, INVALID_YOUTUBE_URL],
+  ["a blank song", { song: "   " }, "Enter a song title to search for."],
+  ["a link as a song", { song: VIDEO_URL }, "Enter a song title. Use the url or playlist option for YouTube links."],
+]) {
+  test(`/play rejects ${name} before loading extractors and awaits the error reply`, async (t) => {
+    const { player, queue, interaction } = setupPlay(t);
+    t.mock.method(player, "play", async () => assert.fail("Invalid options must stop playback."));
+    t.mock.method(console, "error", () => {});
+    const reply = Promise.withResolvers();
+    interaction.client = { commands: new Map([["play", { default: playCommand }]]) };
+    interaction.commandName = "play";
+    interaction.isChatInputCommand = () => true;
+    interaction.options.getString = (key) => options[key] ?? null;
+    interaction.deferReply.mock.mockImplementation(async () => { interaction.deferred = true; });
+    interaction.editReply.mock.mockImplementation(() => reply.promise);
+
+    let finished = false;
+    const execution = player.context.provide({ guild: interaction.guild }, () =>
+      interactionCreate(interaction)
+    ).then(() => { finished = true; });
+    try {
+      await nextTurn();
+      assert.equal(interaction.deferReply.mock.callCount(), 1);
+      assert.equal(player.extractors.loadMulti.mock.callCount(), 0);
+      assert.equal(player.play.mock.callCount(), 0);
+      assert.equal(player.search.mock.callCount(), 0);
+      assert.equal(queue.addTrack.mock.callCount(), 0);
+      assert.deepEqual(interaction.editReply.mock.calls.map(({ arguments: args }) => args), [[message]]);
+      assert.equal(finished, false);
+    } finally {
+      reply.resolve();
+      await execution;
+    }
+  });
+}
+
+test("/play reports missing options before checking voice access", async (t) => {
+  const { interaction, execute } = setupPlay(t);
+  interaction.member.voice.channel = null;
+  await assert.rejects(execute(), { constructor: CommandError, message: OPTION_ERROR });
+  assert.equal(interaction.deferReply.mock.callCount(), 1);
+});
+
+test("/play passes the validated video link to yt-dlp", async (t) => {
+  const video = "https://youtu.be/abcdefghijk";
+  const { interaction, execute } = setupPlay(t, "url", `  ${video}  `);
+  runExtractor = (_file, args, _options, callback) => {
+    assert.equal(args.at(-1), video);
+    assert.ok(args.includes("--no-playlist"));
+    callback(null, VIDEO_JSON, "");
+  };
+
+  await execute();
+  verifyReply(interaction, "Duration: 0:30");
+});
+
+test("/play awaits deferral before loading extractors for a song search", async (t) => {
+  const { player, interaction, execute } = setupPlay(t, "song", " Example song ");
+  const acknowledgment = Promise.withResolvers();
+  interaction.deferReply.mock.mockImplementation(() => acknowledgment.promise);
+  t.mock.method(player, "play", async () => ({
+    track: { title: "Example song", url: STREAM_URL, duration: "0:30" },
+  }));
+
+  const execution = execute();
+  try {
+    await nextTurn();
+    assert.equal(interaction.deferReply.mock.callCount(), 1);
+    assert.equal(player.extractors.loadMulti.mock.callCount(), 0);
+  } finally {
+    acknowledgment.resolve();
+    await execution;
+  }
+  assert.equal(player.extractors.loadMulti.mock.callCount(), 1);
+  assert.equal(player.play.mock.callCount(), 1);
+  assert.equal(player.play.mock.calls[0].arguments[1], "Example song");
+  verifyReply(interaction, "Duration: 0:30");
+});
 
 test("playlist continues after a subprocess timeout and reports partial results at the deadline", async (t) => {
   const { player, queue, interaction, execute } = setupPlay(t, "playlist", PLAYLIST_URL);
