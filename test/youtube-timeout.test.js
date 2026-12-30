@@ -55,6 +55,23 @@ test("the remaining deadline terminates a stalled subprocess", async () => {
   await assert.rejects(getYtDlpInfo("example", [], performance.now()), YouTubeExtractionTimeoutError);
 });
 
+test("cancelling playback kills active extraction and preserves the cancellation reason", async () => {
+  const controller = new AbortController();
+  const reason = new CommandError("Playback cancelled.");
+  let exit;
+  runExtractor = (_file, _args, options, callback) => {
+    const child = execFile(process.execPath, ["-e", "setTimeout(() => process.exit(2), 1000)"], options, callback);
+    exit = new Promise((resolve) => child.once("exit", (...result) => resolve(result)));
+  };
+
+  const extraction = getYtDlpInfo("example", [], Infinity, controller.signal);
+  controller.abort(reason);
+  await assert.rejects(extraction, (error) => error === reason);
+  assert.deepEqual(await exit, [null, "SIGTERM"]);
+  runExtractor = () => assert.fail("A cancelled request must prevent a subprocess from starting.");
+  await assert.rejects(getYtDlpInfo("example", [], Infinity, controller.signal), (error) => error === reason);
+});
+
 const PLAYLIST_URL = "https://www.youtube.com/playlist?list=example";
 const VIDEO_URL = "https://www.youtube.com/watch?v=abcdefghijk";
 const playlistVideo = (index) => `https://youtu.be/abcdefghij${index}`;

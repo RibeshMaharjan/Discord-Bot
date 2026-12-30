@@ -1,0 +1,19 @@
+services:
+  bot:
+    build: .
+    image: discord-bot
+    env_file: .env
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - data:/app/data
+
+volumes:
+  data:
+    name: discord-bot-data
+    external: true

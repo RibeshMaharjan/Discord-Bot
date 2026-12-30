@@ -134,7 +134,7 @@ export default {
       try {
         playlist = await getYtDlpInfo(input, [
           "--flat-playlist", "--yes-playlist", "--playlist-items", PLAYLIST_ITEMS,
-        ], deadline);
+        ], deadline, session);
       } catch (error) {
         if (error instanceof YouTubeExtractionTimeoutError) {
           throw new CommandError("Playlist extraction timed out. Please try again.");
@@ -207,7 +207,7 @@ export default {
     async function playSingleSong(url) {
       const video = await getYtDlpInfo(url, [
         "--format", "bestaudio/best", "--no-playlist",
-      ], deadline);
+      ], deadline, session);
 
       session.throwIfAborted();
       const audioFormat = selectYouTubeAudioFormat(video?.formats);
