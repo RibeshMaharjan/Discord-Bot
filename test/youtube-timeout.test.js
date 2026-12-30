@@ -49,12 +49,21 @@ test("the remaining deadline terminates a stalled subprocess", async () => {
   };
 
   await assert.rejects(
-    getYtDlpInfo("example", [], performance.now() + 100),
+    runWithRequestContext(
+      { deadline: performance.now() + 100 },
+      () => getYtDlpInfo("example", [])
+    ),
     YouTubeExtractionTimeoutError
   );
   assert.deepEqual(await exit, [null, "SIGKILL"]);
   runExtractor = () => assert.fail("An expired deadline must prevent a subprocess from starting.");
-  await assert.rejects(getYtDlpInfo("example", [], performance.now()), YouTubeExtractionTimeoutError);
+  await assert.rejects(
+    runWithRequestContext(
+      { deadline: performance.now() },
+      () => getYtDlpInfo("example", [])
+    ),
+    YouTubeExtractionTimeoutError
+  );
 });
 
 test("cancelling playback kills active extraction and preserves the cancellation reason", async () => {
@@ -68,7 +77,7 @@ test("cancelling playback kills active extraction and preserves the cancellation
 
   const extraction = runWithRequestContext(
     { signal: controller.signal },
-    () => getYtDlpInfo("example", [], Infinity)
+    () => getYtDlpInfo("example", [])
   );
   controller.abort(reason);
   await assert.rejects(extraction, (error) => error === reason);
@@ -77,7 +86,7 @@ test("cancelling playback kills active extraction and preserves the cancellation
   await assert.rejects(
     runWithRequestContext(
       { signal: controller.signal },
-      () => getYtDlpInfo("example", [], Infinity)
+      () => getYtDlpInfo("example", [])
     ),
     (error) => error === reason
   );

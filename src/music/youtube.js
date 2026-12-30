@@ -18,12 +18,9 @@ export class YouTubeExtractionTimeoutError extends CommandError {
   }
 }
 
-export async function getYtDlpInfo(
-  url,
-  args,
-  deadline = getRequestDeadline(),
-  signal = getRequestSignal()
-) {
+export async function getYtDlpInfo(url, args) {
+  const signal = getRequestSignal();
+  const deadline = getRequestDeadline();
   signal?.throwIfAborted();
   const remainingMs = deadline - performance.now();
   if (remainingMs <= 0) {
