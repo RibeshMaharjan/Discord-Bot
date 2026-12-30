@@ -7,4 +7,5 @@ Dockerfile
 .husky
 .env
 data/
+cookies.txt
 docker-compose*
