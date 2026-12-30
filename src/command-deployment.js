@@ -29,7 +29,7 @@ export async function deployCommands(rest, { applicationId, guildId }, definitio
       ? Routes.applicationGuildCommands(applicationId, guildId)
       : Routes.applicationCommands(applicationId);
     await rest.put(route, { body: definitions });
-    logger.info("Command deployment", { applicationId, guildId, commands: definitions.length });
+    logger.info({ applicationId, guildId, commands: definitions.length }, "Command deployment");
     return;
   }
 
@@ -50,7 +50,7 @@ export async function deployCommands(rest, { applicationId, guildId }, definitio
         await rest.patch(Routes.applicationGuildCommand(applicationId, id, command.id), { body });
         updated++;
       }
-      console.log(`Guild ${id} updated ${updated} slash commands.`);
+      logger.info({ guildId: id, updated }, `Guild ${id} updated ${updated} slash commands.`);
     } catch (error) {
       handleEventError(error, `Guild ${id} command sync`);
       failed = true;

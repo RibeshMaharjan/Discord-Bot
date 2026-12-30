@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createShutdown } from "../src/shutdown.js";
 import { playbackSignal, stopPlaybackRequests } from "../src/music/playback-session.js";
+import logger from "../src/utils/logger.js";
 
 test("shutdown gates new events, cancels playback, and drains accepted work once", async () => {
   const steps = [];
@@ -47,7 +48,7 @@ test("shutdown gates new events, cancels playback, and drains accepted work once
 });
 
 test("player cleanup failure is sanitized and still closes the Discord client", async (t) => {
-  const logger = t.mock.method(console, "error", () => {});
+  const log = t.mock.method(logger, "error", () => {});
   const destroyClient = t.mock.fn();
   const runtime = {};
   const lifecycle = createShutdown({
@@ -59,12 +60,12 @@ test("player cleanup failure is sanitized and still closes the Discord client", 
   await lifecycle.shutdown();
   assert.equal(runtime.exitCode, 1);
   assert.equal(destroyClient.mock.callCount(), 1);
-  assert.match(logger.mock.calls[0].arguments[0], /^Player cleanup failed/);
-  assert.doesNotMatch(logger.mock.calls[0].arguments[0], /private details/);
+  assert.match(log.mock.calls[0].arguments[1], /^Player cleanup failed/);
+  assert.doesNotMatch(JSON.stringify(log.mock.calls), /private details/);
 });
 
 test("stalled shutdown forces a nonzero exit at the deadline", async (t) => {
-  const logger = t.mock.method(console, "error", () => {});
+  const log = t.mock.method(logger, "error", () => {});
   const exited = Promise.withResolvers();
   const lifecycle = createShutdown({
     client: { destroy: () => {} },
@@ -75,5 +76,5 @@ test("stalled shutdown forces a nonzero exit at the deadline", async (t) => {
   });
   lifecycle.shutdown();
   assert.equal(await exited.promise, 1);
-  assert.deepEqual(logger.mock.calls[0].arguments, ["Bot shutdown timed out."]);
+  assert.deepEqual(log.mock.calls[0].arguments, ["Bot shutdown timed out."]);
 });

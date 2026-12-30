@@ -29,7 +29,7 @@ client.commands = await loadCommands();
 client.announcementSettings = await loadAnnouncementSettings();
 client.player = new Player(client);
 
-logger.info("Bot startup", { tokenLength: token.length });
+logger.info({ tokenLength: token.length }, "Bot startup");
 
 const lifecycle = createShutdown({ client, player: client.player, stopPlaybackRequests });
 client.on(Events.InteractionCreate, lifecycle.track("Interaction handler", interactionCreate));

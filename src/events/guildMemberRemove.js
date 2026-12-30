@@ -10,12 +10,12 @@ const sendGoodbye = catchEvent("Goodbye DM", async (member) => {
 });
 
 async function guildMemberRemove(member) {
-  logger.info("Guild member remove", { member: member.user.tag });
+  logger.info({ member: member.user?.tag }, "Guild member remove");
   const channel = getMemberAnnouncementChannel(member.guild);
   if (channel) {
     await Promise.all([announceDeparture(channel, member), sendGoodbye(member)]);
   } else {
-    logger.warn("Guild member remove", { guildId: member.guild.id }, "Channel not found");
+    logger.warn({ guildId: member.guild.id }, "Guild member remove: channel not found");
   }
 }
 

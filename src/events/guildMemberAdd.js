@@ -10,12 +10,12 @@ const sendWelcome = catchEvent("Welcome DM", (member) =>
 );
 
 async function guildMemberAdd(member) {
-  logger.info("Guild member add", { member: member.user.tag });
+  logger.info({ member: member.user?.tag }, "Guild member add");
   const channel = getMemberAnnouncementChannel(member.guild);
   if (channel) {
     await Promise.all([announceJoin(channel, member), sendWelcome(member)]);
   } else {
-    logger.warn("Guild member add", { guildId: member.guild.id }, "Channel not found");
+    logger.warn({ guildId: member.guild.id }, "Guild member add: channel not found");
   }
 }
 

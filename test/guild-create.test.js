@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ChannelType, ComponentType, MessageFlags, PermissionsBitField, SlashCommandBuilder } from "discord.js";
 import guildCreate from "../src/events/guildCreate.js";
+import logger from "../src/utils/logger.js";
 import interactionCreate from "../src/events/interactionCreate.js";
 
 const SELECT_MENU_CUSTOM_ID = "setup:announcements";
@@ -155,7 +156,7 @@ test("guildCreate registers the slash commands for the guild", async (t) => {
 });
 
 test("guildCreate retries registration after a failed attempt without repeating onboarding", async (t) => {
-  const logger = t.mock.method(console, "error", () => {});
+  const log = t.mock.method(logger, "error", () => {});
   const send = t.mock.fn();
   const guild = mockGuild({
     commands: new Map([["setup", { data: { name: "setup" } }]]),
@@ -173,13 +174,13 @@ test("guildCreate retries registration after a failed attempt without repeating 
 
   assert.equal(set.mock.callCount(), 2);
   assert.equal(send.mock.callCount(), 1);
-  assert.deepEqual(logger.mock.calls.map((call) => call.arguments), [
-    ["Guild command registration failed (ECONNRESET)."],
+  assert.deepEqual(log.mock.calls.map((call) => call.arguments), [
+    [{ code: "ECONNRESET" }, "Guild command registration failed (ECONNRESET)."],
   ]);
 });
 
 test("guildCreate logs a failed owner lookup once without exposing private details", async (t) => {
-  const logger = t.mock.method(console, "error", () => {});
+  const log = t.mock.method(logger, "error", () => {});
   const fetchOwner = t.mock.fn(async () => {
     throw new Error("private lookup details");
   });
@@ -187,13 +188,13 @@ test("guildCreate logs a failed owner lookup once without exposing private detai
   await guildCreate(mockGuild({ fetchOwner }));
 
   assert.equal(fetchOwner.mock.callCount(), 1);
-  assert.deepEqual(logger.mock.calls.map((call) => call.arguments), [
-    ["Guild owner DM failed (UNEXPECTED_ERROR)."],
+  assert.deepEqual(log.mock.calls.map((call) => call.arguments), [
+    [{ code: "UNEXPECTED_ERROR" }, "Guild owner DM failed (UNEXPECTED_ERROR)."],
   ]);
 });
 
 test("guildCreate logs a blocked owner DM once without exposing private details", async (t) => {
-  const logger = t.mock.method(console, "error", () => {});
+  const log = t.mock.method(logger, "error", () => {});
   const send = t.mock.fn(async () => {
     throw Object.assign(new Error("private DM details"), { code: 50007 });
   });
@@ -202,8 +203,8 @@ test("guildCreate logs a blocked owner DM once without exposing private details"
   await guildCreate(guild);
 
   assert.equal(send.mock.callCount(), 1);
-  assert.deepEqual(logger.mock.calls.map((call) => call.arguments), [
-    ["Guild owner DM could not deliver a DM (50007)."],
+  assert.deepEqual(log.mock.calls.map((call) => call.arguments), [
+    [{ code: "50007" }, "Guild owner DM could not deliver a DM (50007)."],
   ]);
 });
 

@@ -39,7 +39,7 @@ export function createShutdown({
   function shutdown() {
     if (completion) return completion;
     const deadline = setTimeout(() => {
-      logger.error("Bot shutdown timed out");
+      logger.error("Bot shutdown timed out.");
       runtime.exit(1);
     }, timeoutMs);
     completion = Promise.resolve().then(async () => {
