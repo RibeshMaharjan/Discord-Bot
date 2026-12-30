@@ -1,159 +1,115 @@
-import { EmbedBuilder } from "discord.js";
-import { useQueue } from "discord-player";
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  EmbedBuilder,
+  MessageFlags,
+} from "discord.js";
 
-/**
- * Maximum characters allowed in a Discord embed description.
- */
 const MAX_DESCRIPTION_LENGTH = 4096;
+const MAX_TITLE_LENGTH = 50;
+const MAX_DURATION_LENGTH = 20;
+export const EMPTY_QUEUE_MESSAGE = "There is no song playing";
+const QUEUE_PAGE_PREFIX = "queue:page:";
 
-/**
- * Truncates a string if it exceeds the maximum length.
- * @param {string} text - The text to truncate.
- * @param {number} maxLength - Maximum allowed length.
- * @returns {string} - Truncated text with ellipsis if needed.
- */
 function truncateText(text, maxLength) {
-  if (text.length <= maxLength) {
-    return text;
-  }
-  return text.slice(0, maxLength - 3) + "...";
+  if (text.length <= maxLength) return text;
+  // Splitting a UTF-16 surrogate pair would leave an unmatched high surrogate before the ellipsis.
+  return text.slice(0, maxLength - 3).replace(/[\uD800-\uDBFF]$/, "") + "...";
+}
+
+function buildPageButton(label, page, disabled) {
+  return new ButtonBuilder()
+    .setCustomId(QUEUE_PAGE_PREFIX + page)
+    .setLabel(label)
+    .setStyle(ButtonStyle.Primary)
+    .setDisabled(disabled);
 }
 
 /**
- * Builds a Discord embed for displaying the queue with pagination support.
- * Splits the queue description into pages to stay within the 4,096 character limit.
- * 
- * @param {Object} options - Options for building the embed.
- * @param {Object} options.queue - The queue object from discord-player.
- * @param {string} options.noQueueMessage - Message to show when there's no queue.
- * @returns {EmbedBuilder} - The Discord embed with pagination buttons.
+ * Builds one page for the initial reply or a subsequent button update.
+ * @param {object} options
+ * @param {import("discord-player").GuildQueue | null} options.queue - The live queue, or null after playback ends.
+ * @param {number} [options.page=0] - Zero-based page index.
+ * @returns {{ embeds: EmbedBuilder[], components: ActionRowBuilder<ButtonBuilder>[] }} An empty component list clears stale buttons.
  */
-export function buildQueueReply(options) {
-  const { queue, noQueueMessage } = options;
-
-  // Handle empty queue
-  if (queue.tracks.data.length === 0) {
-    const embed = new EmbedBuilder()
-      .setColor(0x1877F2)
-      .setDescription(noQueueMessage);
-    return embed;
-  }
-
-  // Build the full queue description
-  const queueString = queue.tracks.data
-    .map((song, i) => {
-      return `${i + 1}) [${song.duration}]\` ${truncateText(song.title, 50)}`;
-    })
-    .join("\n");
-
-  const currentSong = queue.currentTrack;
-  const currentSongLabel = currentSong
-    ? `\` ${truncateText(currentSong.title, 50)}`
+export function buildQueueReply({ queue, page = 0 }) {
+  const embed = new EmbedBuilder().setColor(0x1877F2);
+  const tracks = queue?.tracks.data ?? [];
+  const currentTrack = queue?.currentTrack;
+  const currentSong = currentTrack
+    ? truncateText(currentTrack.title, MAX_TITLE_LENGTH)
     : "No song is currently playing.";
+  const currentDescription = `**Currently Playing:**\n${currentSong}`;
 
-  // Calculate page size based on available characters
-  // Reserve space for "Currently Playing:" header (~25 chars) + current song label (~60 chars) + "\n\n" (~4 chars)
-  const headerLength = `**Currently Playing:**\n${currentSongLabel}\n\n`.length;
-  const availablePerPage = MAX_DESCRIPTION_LENGTH - headerLength;
+  if (tracks.length === 0) {
+    embed.setDescription(currentTrack ? currentDescription : EMPTY_QUEUE_MESSAGE);
+    return { embeds: [embed], components: [] };
+  }
 
-  // Split queue into pages
-  const pages = [];
-  let currentPageLength = 0;
-  let currentPage = 0;
+  // Discord counts headers, formatting and newlines toward the 4,096-character limit.
+  // Measure complete rows to prevent overflow (issue #7).
+  const header = `${currentDescription}\n\n**Queue:**`;
+  const pages = [header];
+  for (const [index, track] of tracks.entries()) {
+    const duration = truncateText(track.duration, MAX_DURATION_LENGTH);
+    const title = truncateText(track.title, MAX_TITLE_LENGTH);
+    const line = `\n${index + 1}) [${duration}] ${title}`;
+    const pageIndex = pages.length - 1;
 
-  for (let i = 0; i < queue.tracks.data.length; i++) {
-    const lineLength = queue.tracks.data[i].title.length + 10; // +10 for position and duration
-    if (currentPageLength + lineLength > availablePerPage) {
-      // Start a new page
-      currentPage++;
-      currentPageLength = lineLength;
+    if (pages[pageIndex].length + line.length > MAX_DESCRIPTION_LENGTH) {
+      pages.push(header + line);
     } else {
-      currentPageLength += lineLength;
+      pages[pageIndex] += line;
     }
-
-    pages.push({
-      index: currentPage,
-      lines: [queue.tracks.data[i]],
-    });
   }
 
-  // Build the embed description with all pages concatenated
-  const description = pages
-    .map((page, index) => {
-      const pageLines = page.lines
-        .map((song, i) => {
-          return `${i + 1}) [${song.duration}]\` ${truncateText(song.title, 50)}`;
-        })
-        .join("\n");
+  const lastPage = pages.length - 1;
+  // Tracks may have left the queue since Discord displayed the button.
+  const selectedPage = Math.min(Math.max(0, page), lastPage);
+  embed
+    .setDescription(pages[selectedPage])
+    .setFooter({ text: `Page ${selectedPage + 1} of ${pages.length}` });
 
-      if (index === 0) {
-        return `**Currently Playing:**\n${currentSongLabel}\n\n**Queue:**\n${pageLines}`;
-      } else {
-        return `\n**Queue (Page ${index + 1})**:\n${pageLines}`;
-      }
-    })
-    .join("\n");
+  const components = lastPage > 0
+    ? [new ActionRowBuilder().addComponents(
+      buildPageButton("Previous", Math.max(0, selectedPage - 1), selectedPage === 0),
+      buildPageButton("Next", Math.min(lastPage, selectedPage + 1), selectedPage === lastPage)
+    )]
+    : [];
 
-  // Build pagination buttons
-  const totalPages = pages.length;
-  const buttons = [];
+  return { embeds: [embed], components };
+}
 
-  // Previous button
-  if (totalPages > 1) {
-    buttons.push({
-      label: "Previous",
-      custom_id: `queue:page:0`,
-      style: 1,
-    });
-  }
-
-  // Next button
-  if (totalPages > 1) {
-    buttons.push({
-      label: "Next",
-      custom_id: `queue:page:${totalPages - 1}`,
-      style: 1,
-    });
-  }
-
-  const embed = new EmbedBuilder()
-    .setColor(0x1877F2)
-    .setDescription(description)
-    .setFooter({ text: `Page ${currentPage + 1} of ${totalPages}` })
-    .addFields(buttons);
-
-  return embed;
+export function isQueuePageInteraction(interaction) {
+  return interaction.customId?.startsWith(QUEUE_PAGE_PREFIX) === true && interaction.isButton();
 }
 
 /**
- * Handles page navigation button interactions.
- * @param {Object} interaction - The Discord interaction.
+ * Refreshes the shared message from the live queue so navigation reflects changes since the last click.
+ * @param {import("discord.js").ButtonInteraction} interaction - A button matched by isQueuePageInteraction.
+ * @returns {Promise<void>}
  */
 export async function handleQueuePageInteraction(interaction) {
-  const { custom_id } = interaction.data;
-
-  // Extract page index from custom_id
-  const match = custom_id.match(/^queue:page:(\d+)$/);
-  if (!match) {
+  const target = interaction.customId.slice(QUEUE_PAGE_PREFIX.length);
+  const page = Number(target);
+  if (!Number.isSafeInteger(page) || page < 0 || String(page) !== target) {
     await interaction.reply({
       content: "Invalid page number.",
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
     return;
   }
 
-  const requestedPage = parseInt(match[1], 10);
+  const { guildId } = interaction;
+  if (guildId === null || guildId === undefined) {
+    await interaction.reply({
+      content: "This control must be used in a server.",
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
 
-  // Get the queue
-  const queue = useQueue(interaction.guild);
-
-  // Build the queue reply
-  const embed = buildQueueReply({ queue, noQueueMessage: "There is no song playing" });
-
-  // The button custom_id directly specifies the page index to navigate to.
-  // Previous button -> page 0, Next button -> last page.
-  // We use the requested page index directly.
-
-  // Send the updated embed
-  await interaction.reply({ embeds: [embed] });
+  const queue = interaction.client.player.queues.get(guildId);
+  await interaction.update(buildQueueReply({ queue, page }));
 }

@@ -2,7 +2,7 @@ import { catchAsync } from "../utils/catchAsync.js";
 import { handleInteractionError } from "../utils/errorHandler.js";
 import { ChannelType, PermissionsBitField } from "discord.js";
 import { canSendGuildMessage } from "./memberAnnouncementChannel.js";
-import { handleQueuePageInteraction } from "../utils/queuePagination.js";
+import { handleQueuePageInteraction, isQueuePageInteraction } from "../utils/queuePagination.js";
 
 const ANNOUNCEMENT_CHANNEL_TYPES = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 const SELECT_MENU_CUSTOM_ID = "setup:announcements";
@@ -73,8 +73,7 @@ async function interactionCreate(interaction) {
     return;
   }
 
-  // Handle queue pagination button interactions.
-  if (interaction.customId?.startsWith("queue:page:")) {
+  if (isQueuePageInteraction(interaction)) {
     await handleQueuePageInteraction(interaction);
     return;
   }
