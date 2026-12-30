@@ -12,7 +12,7 @@ Review baseline is commit `e0c04b3`. Open findings are based on the current sour
 
 | ID | Issue | Suggested fix |
 | --- | --- | --- |
-| 7 | **Long queues can exceed Discord's embed description limit.** The command sends every queued title in one embed. [Queue rendering](src/commands/queue.js#L33) | Paginate or truncate the output and report how many tracks are omitted. |
+| 7 | **Long queues can exceed Discord's embed description limit.** The command sends every queued title in one embed. [Queue rendering](src/commands/queue.js#L33) | **RESOLVED** - Pagination implemented in `src/utils/queuePagination.js` with character-based splitting and proper button configuration. |
 | 10 | **YouTube playback requires cookies even when extraction could work without them.** An unset `COOKIE_TXT` throws during decoding, and simultaneous requests share a file that `yt-dlp` can also update. [Cookie handling](src/commands/play.js#L52) · [Invocation](src/commands/play.js#L26) | Treat absent cookies as optional where supported, validate configured cookies, and isolate cookie files across requests. |
 | 11 | **YouTube extraction can occupy a command indefinitely.** The subprocess has no timeout or cancellation. Multiple playlist items each launch another extraction. [Subprocess](src/commands/play.js#L26) · [Playlist loop](src/commands/play.js#L258) | Set a subprocess deadline and enforce a total time limit for each request. |
 | 12 | **The YouTube format filter rejects playable non-Opus audio.** Extraction allows `bestaudio/best`, but playback requires an Opus entry and only checks the audio codec when choosing it. [Format selection](src/commands/play.js#L316) | Prefer an audio-only format compatible with the player and define a fallback through FFmpeg. |

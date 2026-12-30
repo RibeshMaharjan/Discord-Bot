@@ -1,6 +1,7 @@
 import { useQueue } from "discord-player";
 import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
 import { requireQueue } from "../utils/validation.js";
+import { buildQueueReply } from "../utils/queuePagination.js";
 
 /**
  * This modules defines queue command, allowing user to view the songs in the queue.
@@ -24,30 +25,9 @@ export default {
       "There is no song playing"
     );
 
-    /*
-     * Creates a formatted string listing all songs in the queue.
-     * Each line shows postion, duration, title, and the users who requested the song.
-     */
-    const queueString = queue.tracks.data
-      .map((song, i) => {
-        return `${i + 1}) [${song.duration}]\` ${song.title}`;
-      })
-      .join("\n");
-
-    const currentSong = queue.currentTrack;
-    const currentSongLabel = currentSong
-      ? `\` ${currentSong.title}`
-      : "No song is currently playing.";
-
     // Sends a embed message showing the current song and queue list
     await interaction.reply({
-      embeds: [
-        new EmbedBuilder()
-          .setDescription(
-            `**Currently Playing:**\n${currentSongLabel}\n\n**Queue:**\n${queueString}`
-          )
-          .setThumbnail(currentSong?.thumbnail || null),
-      ],
+      embeds: [buildQueueReply({ queue, noQueueMessage: "There is no song playing" })],
     });
   },
 };
