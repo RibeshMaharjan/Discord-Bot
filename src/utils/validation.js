@@ -1,14 +1,22 @@
 import { PermissionsBitField } from "discord.js";
 import { CommandError } from "./buildError.js";
 
+const RESERVED_PREFIX = /^(?:https?|ftp|file|data|ext|spotify|spsearch|soundcloud|scsearch|ytsearch|ytmsearch|amsearch|applemusic):/i;
+const BARE_LINK = /^(?:[\w-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$/i;
+
 export function requireSongSearchText(value) {
   const query = value.trim();
   if (!query) {
     throw new CommandError("Enter a song title to search for.");
   }
 
-  // Discord Player processes extractor prefixes and redirects before applying the search mode.
-  if (URL.canParse(query) || /^\w+:/.test(query) || /^[\\/]{2}/.test(query)) {
+  // URL.canParse treats "Artist: Song" as a custom scheme. Extractor prefixes still take precedence.
+  const candidate = query.startsWith("<") && query.endsWith(">") ? query.slice(1, -1).trim() : query;
+  const titleWithColon = /^[\w+.-]+:\s+/.test(candidate);
+  if (
+    RESERVED_PREFIX.test(candidate) || BARE_LINK.test(candidate) || /^[\\/]{2}/.test(candidate) ||
+    (!titleWithColon && (URL.canParse(candidate) || /^\w+:/.test(candidate)))
+  ) {
     throw new CommandError("Enter a song title. Use the url or playlist option for YouTube links.");
   }
   return query;

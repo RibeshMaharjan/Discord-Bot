@@ -1,4 +1,5 @@
-import { useMainPlayer, useQueue } from "discord-player";
+import { cancelPlayback } from "../music/playback-session.js";
+import { useQueue } from "discord-player";
 import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
 import { requirePlaybackControlAccess, requireQueue } from "../utils/validation.js";
 
@@ -20,7 +21,6 @@ export default {
    * @param {Object} options - Contains the bot client and interaction data.
    */
   execute: async ({ interaction }) => {
-    const player = useMainPlayer();
     const queue = requireQueue(
       useQueue(interaction.guild),
       "There is no song playing."
@@ -31,6 +31,7 @@ export default {
     // Clears the queue and disconnects from the voice channel
     queue.clear();
     queue.delete();
+    cancelPlayback(interaction.guild);
 
     // Notify the user that the bot has stopped and left the channel
     await interaction.reply({

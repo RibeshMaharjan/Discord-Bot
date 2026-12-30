@@ -1,6 +1,6 @@
 import { catchAsync } from "../utils/catchAsync.js";
 import { handleInteractionError } from "../utils/errorHandler.js";
-import { ChannelType, PermissionsBitField } from "discord.js";
+import { ChannelType, MessageFlags, PermissionsBitField } from "discord.js";
 import { canSendGuildMessage } from "./memberAnnouncementChannel.js";
 import { handleQueuePageInteraction, isQueuePageInteraction } from "../utils/queuePagination.js";
 
@@ -59,11 +59,10 @@ async function handleSelectMenu(interaction) {
     return;
   }
 
+  // Settings writes can wait for earlier saves and a disk sync.
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   await interaction.client.announcementSettings.setChannelId(guild.id, channel.id);
-  await interaction.reply({
-    content: `Member announcements will now be posted in <#${channel.id}>.`,
-    ephemeral: true,
-  });
+  await interaction.editReply(`Member announcements will now be posted in <#${channel.id}>.`);
 }
 
 async function interactionCreate(interaction) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ChannelType, ComponentType, PermissionsBitField, SlashCommandBuilder } from "discord.js";
+import { ChannelType, ComponentType, MessageFlags, PermissionsBitField, SlashCommandBuilder } from "discord.js";
 import guildCreate from "../src/events/guildCreate.js";
 import interactionCreate from "../src/events/interactionCreate.js";
 
@@ -211,21 +211,43 @@ test("select menu interaction sets the announcement channel", async (t) => {
   const settings = createSettings();
   const channel = makeChannel("chan-1", "home", { send: t.mock.fn() });
   const guild = mockGuild({ id: "home", channels: [channel], settings });
-  const reply = t.mock.fn(async () => {});
+  const pending = Promise.withResolvers();
+  const save = settings.setChannelId.bind(settings);
+  settings.setChannelId = async (...args) => {
+    await pending.promise;
+    await save(...args);
+  };
   const interaction = {
     customId: SELECT_MENU_CUSTOM_ID,
     guild,
     values: ["chan-1"],
     memberPermissions: { has: (flag) => flag === PermissionsBitField.Flags.ManageGuild },
     client: { announcementSettings: settings },
-    reply,
+    deferReply: t.mock.fn(async () => { interaction.deferred = true; }),
+    editReply: t.mock.fn(),
+    reply: t.mock.fn(),
   };
 
-  await interactionCreate(interaction);
-
+  const processing = interactionCreate(interaction);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(interaction.deferReply.mock.callCount(), 1);
+  assert.deepEqual(interaction.deferReply.mock.calls[0].arguments, [{ flags: MessageFlags.Ephemeral }]);
+  assert.equal(interaction.editReply.mock.callCount(), 0);
+  pending.resolve();
+  await processing;
   assert.equal(settings.getChannelId("home"), "chan-1");
-  assert.equal(reply.mock.callCount(), 1);
-  assert.match(reply.mock.calls[0].arguments[0].content, /<#chan-1>/);
+  assert.equal(interaction.editReply.mock.callCount(), 1);
+  assert.match(interaction.editReply.mock.calls[0].arguments[0], /<#chan-1>/);
+  assert.equal(interaction.reply.mock.callCount(), 0);
+
+  t.mock.method(console, "error", () => {});
+  settings.setChannelId = async () => { throw new Error("Private storage failure"); };
+  const retry = { ...interaction, deferred: false, editReply: t.mock.fn() };
+  retry.deferReply = async () => { retry.deferred = true; };
+  await interactionCreate(retry);
+  assert.equal(retry.editReply.mock.callCount(), 1);
+  assert.equal(retry.editReply.mock.calls[0].arguments[0], "An error occurred while executing that command.");
+  assert.equal(retry.reply.mock.callCount(), 0);
 });
 
 test("select menu interaction requires the Manage Server permission", async (t) => {

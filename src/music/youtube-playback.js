@@ -1,4 +1,4 @@
-import { useQueue } from "discord-player";
+import { GuildQueueEvent, useQueue } from "discord-player";
 import { CommandError } from "../utils/buildError.js";
 import { handleEventError } from "../utils/errorHandler.js";
 import { requirePlaybackVoiceChannel } from "../utils/validation.js";
@@ -43,11 +43,11 @@ export async function beforeYouTubeDeadline(deadline, operation) {
   }
 }
 
-export async function enqueueYouTubeTrack(player, interaction, voiceChannel, streamUrl, metadata, deadline) {
+export async function enqueueYouTubeTrack(player, interaction, voiceChannel, streamUrl, metadata, deadline, session) {
   const result = await beforeYouTubeDeadline(deadline, () => player.search(streamUrl));
   if (result.isEmpty()) throw new CommandError("No audio stream found for this URL.");
 
-  return enqueueSearchResult(player, interaction, voiceChannel, result, { streamUrl, metadata, deadline });
+  return enqueueSearchResult(player, interaction, voiceChannel, result, { streamUrl, metadata, deadline, session });
 }
 
 // Searches and YouTube requests must both recheck voice access while holding the queue lock.
@@ -56,7 +56,9 @@ export async function enqueueSearchResult(player, interaction, voiceChannel, res
   let queued = false;
   let startingPlayback = false;
 
-  async function enqueue(signal) {
+  async function enqueue(timeoutSignal) {
+    const signal = options.session ? AbortSignal.any([options.session, timeoutSignal]) : timeoutSignal;
+    signal.throwIfAborted();
     const queue = useQueue(interaction.guild) ?? player.nodes.create(interaction.guild, {
       metadata: { channel: interaction.channel, customMetadata: new Map() },
     });
@@ -91,10 +93,11 @@ export async function enqueueSearchResult(player, interaction, voiceChannel, res
 
       // The connect call can finish after the reply. Guard the synchronous queue mutation.
       requireActiveRequest();
+      const selection = result.playlist ?? result.tracks[0];
       const metadataMap = metadata ? queue.metadata.customMetadata : null;
       metadataMap?.set(streamUrl, metadata);
       try {
-        queue.addTrack(result.playlist ?? result.tracks[0]);
+        queue.addTrack(selection);
         queued = true;
       } finally {
         // A failed add never emits the event that consumes this metadata.
@@ -103,8 +106,32 @@ export async function enqueueSearchResult(player, interaction, voiceChannel, res
 
       if (!queue.isPlaying()) {
         startingPlayback = true;
-        await queue.node.play(null);
-        startingPlayback = false;
+        const addedTracks = result.playlist ? result.playlist.tracks : [selection];
+        let startupFailed = false;
+        // Discord Player emits stream failures even when play() resolves.
+        function onStreamError(failedQueue, _error, track) {
+          if (failedQueue === queue && addedTracks.includes(track)) startupFailed = true;
+        }
+        function onQueueError(failedQueue, error) {
+          onStreamError(failedQueue, error, failedQueue.currentTrack);
+        }
+        function removeStartupListeners() {
+          player.events.off(GuildQueueEvent.PlayerError, onStreamError);
+          player.events.off(GuildQueueEvent.Error, onQueueError);
+          signal.removeEventListener("abort", removeStartupListeners);
+        }
+
+        player.events.on(GuildQueueEvent.PlayerError, onStreamError);
+        player.events.on(GuildQueueEvent.Error, onQueueError);
+        signal.addEventListener("abort", removeStartupListeners, { once: true });
+        try {
+          await queue.node.play(null);
+          options.session?.throwIfAborted();
+          if (startupFailed) throw new CommandError("Could not start playback for this track.");
+        } finally {
+          removeStartupListeners();
+          startingPlayback = false;
+        }
       }
     } finally {
       // An in-flight connection or playback start still owns the library's queue lock.

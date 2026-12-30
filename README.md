@@ -67,6 +67,14 @@ bun run deploy-commands
 
 With `DISCORD_GUILD_ID` set, this replaces the command list for that server. If the variable is omitted, it replaces the global command list. Global command updates can take time to appear. Each time it joins a server while online, the bot also attempts server-specific registration independently of this setting.
 
+Global updates leave existing server copies unchanged. After a global update, refresh those copies using explicit server IDs.
+
+```sh
+bun run deploy-commands --sync-guilds 123456789012345678,234567890123456789
+```
+
+This mode uses only the listed servers, regardless of `DISCORD_GUILD_ID`. It edits existing slash commands with matching names. It never creates or deletes commands. Use ordinary server deployment for additions, removals, or renames. A failed server is reported separately. Other servers continue, and the process exits unsuccessfully if any server failed.
+
 ## Run locally
 
 Use watch mode for development.
@@ -142,7 +150,7 @@ docker run -d --name discord-bot --env-file .env -v discord-bot-data:/app/data d
 - **Commands are missing** — Run `bun run deploy-commands` with the intended application ID and optional server ID.
 - **Member announcements do not arrive** — Enable Server Members Intent and choose a channel with `/setup announcements`.
 - **Playback cannot join or speak** — Check the bot's Connect and Speak permissions in the voice channel.
-- **YouTube extraction fails** — Check Python 3 on Linux and confirm any yt-dlp overrides point to an executable.
+- **YouTube extraction fails** — Check Python 3 on Linux. The bot enables its Node.js executable for YouTube challenges. Custom yt-dlp binaries must support `--js-runtimes` and include the EJS scripts.
 - **Docker loses announcement settings** — Keep the `/app/data` volume attached to the container.
 
 See [ISSUES.md](ISSUES.md) for known playback, permission, and deployment issues.

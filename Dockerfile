@@ -16,6 +16,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-cert
 
 COPY --from=dependencies /app/node_modules ./node_modules
 RUN node_modules/@distube/yt-dlp/bin/yt-dlp --version \
+    && node_modules/@distube/yt-dlp/bin/yt-dlp --ignore-config --js-runtimes "node:$(command -v node)" \
+        --verbose --simulate --batch-file - </dev/null 2>&1 | grep -E 'JS runtimes: .*node-[0-9]' \
     && node -e "require('@discordjs/opus')" \
     && node_modules/ffmpeg-static/ffmpeg -version
 

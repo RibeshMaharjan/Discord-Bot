@@ -176,6 +176,7 @@ test("/play reports missing options before checking voice access", async (t) => 
 
 function assertNoCookieOptions(args) {
   assert.ok(args.includes("--ignore-config"));
+  assert.equal(args[args.indexOf("--js-runtimes") + 1], `node:${process.execPath}`);
   for (const arg of args) {
     assert.doesNotMatch(arg, /^--cookies(?:-from-browser)?(?:=|$)/);
   }
@@ -458,4 +459,50 @@ test("pause reports idle and failed state changes", async (t) => {
   assert.match(await run(), /Could not/);
   queue.node.isPaused = () => true;
   assert.match(await run(), /Could not/);
+});
+
+test("an authorized exit cancels a pending search but allows a fresh request", async (t) => {
+  const { default: exit } = await import("../src/commands/exit.js");
+  const { player, queue, interaction, execute } = setupPlay(t, "song", "Example");
+  const pending = Promise.withResolvers();
+  const result = { isEmpty: () => false, tracks: [{ title: "Song", url: STREAM_URL, duration: "0:30" }] };
+  player.search.mock.mockImplementation(() => pending.promise);
+  const command = execute();
+  await nextTurn();
+  assert.equal(player.search.mock.callCount(), 1);
+  interaction.guild.members.me.voice = { channelId: queue.channel.id };
+  interaction.reply = t.mock.fn();
+  queue.clear = t.mock.fn();
+  queue.delete = () => {
+    player.queues.resolve.mock.mockImplementation(() => null);
+    interaction.guild.members.me.voice.channelId = null;
+  };
+  t.mock.method(player.nodes, "create", () => queue);
+  await player.context.provide({ guild: interaction.guild }, () => exit.execute({ interaction }));
+  pending.resolve(result);
+  await assert.rejects(command, /cancelled/);
+  assert.equal(player.nodes.create.mock.callCount(), 0);
+  assert.equal(queue.addTrack.mock.callCount(), 0);
+  player.queues.resolve.mock.mockImplementation(() => queue);
+  await execute();
+  assert.equal(queue.addTrack.mock.callCount(), 1);
+});
+
+test("exit isolates guilds and requires shared voice access", async (t) => {
+  const { default: exit } = await import("../src/commands/exit.js");
+  const { playbackSignal } = await import("../src/music/playback-session.js");
+  const { player, queue, interaction } = setupPlay(t, "url", VIDEO_URL);
+  const session = playbackSignal(interaction.guild);
+  const otherSession = playbackSignal({});
+  interaction.guild.members.me.voice = { channelId: "other" };
+  interaction.reply = t.mock.fn();
+  queue.clear = t.mock.fn();
+  queue.delete = t.mock.fn();
+  const leave = () => player.context.provide({ guild: interaction.guild }, () => exit.execute({ interaction }));
+  await assert.rejects(leave(), /my voice channel/);
+  assert.equal(session.aborted, false);
+  interaction.guild.members.me.voice.channelId = queue.channel.id;
+  await leave();
+  assert.equal(session.aborted, true);
+  assert.equal(otherSession.aborted, false);
 });

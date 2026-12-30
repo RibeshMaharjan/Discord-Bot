@@ -29,7 +29,9 @@ export async function getYtDlpInfo(url, args, deadline = Infinity) {
   );
   try {
     const { stdout } = await execFileAsync(binary, [
-      "--ignore-config", "--no-warnings", "--dump-single-json", ...args, "--", url,
+      // yt-dlp only enables Deno by default. Use the Node executable running the bot.
+      "--ignore-config", "--js-runtimes", `node:${process.execPath}`,
+      "--no-warnings", "--dump-single-json", ...args, "--", url,
     ], {
       maxBuffer: YT_DLP_MAX_BUFFER,
       timeout: Math.ceil(Math.min(YT_DLP_TIMEOUT_MS, remainingMs)),

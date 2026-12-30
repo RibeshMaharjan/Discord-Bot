@@ -1,3 +1,4 @@
+import { playbackSignal } from "../music/playback-session.js";
 import {
   AttachmentExtractor,
   SoundCloudExtractor,
@@ -57,7 +58,9 @@ export default {
    *Add song to the queue
    */
   execute: async ({ interaction }) => {
+    const session = interaction.guild && playbackSignal(interaction.guild);
     await interaction.deferReply();
+    session?.throwIfAborted();
     const suppliedOptions = ["song", "url", "playlist"]
       .map((name) => [name, interaction.options.getString(name)])
       .filter(([, value]) => value !== null && value !== undefined);
@@ -91,6 +94,7 @@ export default {
     }
 
     // Voice state can change while the extractors load.
+    session.throwIfAborted();
     const voiceChannel = requirePlaybackVoiceChannel(interaction);
 
     if (option === "url") {
@@ -110,8 +114,9 @@ export default {
         searchEngine: QueryType.AUTO_SEARCH,
         blockExtractors: [AttachmentExtractor.identifier],
       });
+      session.throwIfAborted();
       if (result.isEmpty()) throw new CommandError("No results found. Please try a different search term.");
-      await enqueueSearchResult(player, interaction, voiceChannel, result);
+      await enqueueSearchResult(player, interaction, voiceChannel, result, { session });
       const [track] = result.tracks;
 
       const embed = new EmbedBuilder()
@@ -138,6 +143,7 @@ export default {
       }
       if (performance.now() >= deadline) throw new YouTubeRequestTimeoutError();
 
+      session.throwIfAborted();
       const entries = playlist.entries;
       if (!Array.isArray(entries) || !entries.length) {
         throw new CommandError("No videos found for this playlist.");
@@ -147,6 +153,7 @@ export default {
       let queuedCount = 0;
       let startupTimedOut = false;
       for (const entry of entries) {
+        session.throwIfAborted();
         if (performance.now() >= deadline) break;
         try {
           const videoUrl = getYouTubeVideoUrl(entry?.url);
@@ -155,6 +162,7 @@ export default {
           queuedCount++;
           if (startupTimedOut) break;
         } catch (error) {
+          session.throwIfAborted();
           if (
             error instanceof YouTubeRequestTimeoutError ||
             (error instanceof YouTubeExtractionTimeoutError && performance.now() >= deadline)
@@ -201,6 +209,7 @@ export default {
         "--format", "bestaudio/best", "--no-playlist",
       ], deadline);
 
+      session.throwIfAborted();
       const audioFormat = selectYouTubeAudioFormat(video?.formats);
       if (audioFormat === null) {
         throw new CommandError("No audio stream found for this URL.");
@@ -216,7 +225,7 @@ export default {
       };
 
       const startupTimedOut = await enqueueYouTubeTrack(
-        player, interaction, voiceChannel, audioFormat.url, metadata, deadline
+        player, interaction, voiceChannel, audioFormat.url, metadata, deadline, session
       );
       return { metadata, startupTimedOut };
     }
