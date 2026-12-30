@@ -23,7 +23,7 @@ Review baseline is commit `e0c04b3`. Open findings are based on the current sour
 
 | ID | Issue | Suggested fix |
 | --- | --- | --- |
-| 15 | **Setup is undocumented.** The README contains only the title. The code expects Discord credentials and privileged intents, and the YouTube and Docker paths have their own runtime requirements. [README](README.md#L1) · [Discord client setup](src/index.js#L15) · [Dockerfile](Dockerfile#L10) | Document Node requirements, Discord permissions and intents, environment variable names, and local and Docker startup. |
+| 15 | **Setup instructions were incomplete.** | **RESOLVED** — The [README](README.md) covers prerequisites, Discord permissions and intents, environment variables, command registration, and local and Docker startup. |
 | 16 | **Startup configuration failures are hard to diagnose.** The token and application ID are used without explicit startup validation. The client also requests Message Content although its current commands use interactions. [Intents](src/index.js#L16) · [Application ID](src/index.js#L58) · [Login](src/index.js#L178) | Validate required settings before login, handle login failure explicitly, and narrow intents to those used by the bot. |
 | 18 | **The Docker build leaves dependency resolution and binary versions variable.** The image runs `npm install` with a committed lockfile, and the managed installer fetches its release asset at build time. [Docker install](Dockerfile#L7) · [Managed binary dependency](package.json#L23) | Use the committed dependency tree for clean builds and document or pin the binary version and install behavior. |
 
