@@ -57,8 +57,9 @@ test("invalid bot tokens trigger safe login guidance and player cleanup", async 
   const destroy = t.mock.fn(async () => {});
   const error = Object.assign(new Error("private token"), { code: DiscordjsErrorCodes.TokenInvalid });
 
-  await handleLoginError(error, { destroy });
+  const result = await handleLoginError(error, { destroy });
 
+  assert.equal(result, false);
   assert.equal(process.exitCode, 1);
   assert.equal(destroy.mock.callCount(), 1);
   assert.deepEqual(log.mock.calls.map((call) => call.arguments), [
@@ -76,8 +77,9 @@ test("login and cleanup failures keep private details out of diagnostics", async
     },
   };
 
-  await handleLoginError(new Error("private connection details"), player);
+  const result = await handleLoginError(new Error("private connection details"), player);
 
+  assert.equal(result, false);
   assert.equal(process.exitCode, 1);
   assert.equal(log.mock.callCount(), 2);
   const calls = log.mock.calls.map(({ arguments: args }) => args);

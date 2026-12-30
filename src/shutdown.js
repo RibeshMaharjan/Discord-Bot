@@ -49,8 +49,7 @@ export function createShutdown({
       // Keep Discord available until accepted handlers finish saving and replying.
       await Promise.allSettled(active);
       await cleanup("Discord client cleanup", () => client.destroy());
-      // Detached work can still hold the event loop after both clients close.
-      deadline.unref();
+      clearTimeout(deadline);
       logger.info("Bot shutdown complete");
     });
     return completion;

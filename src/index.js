@@ -58,6 +58,8 @@ const login = catchAsync(
   }
 );
 // Discord.js can still open sockets while login is pending.
-await lifecycle.track("Discord login", login)();
+const loggedIn = await lifecycle.track("Discord login", login)();
 
-logger.info("Bot login complete");
+if (loggedIn && !lifecycle.isShuttingDown()) {
+  logger.info("Bot login complete");
+}

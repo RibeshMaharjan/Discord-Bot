@@ -35,6 +35,7 @@ export async function handleLoginError(error, player) {
   await player.destroy().catch((cleanupError) => {
     handleEventError(cleanupError, "Player cleanup");
   });
+  return false;
 }
 
 export async function handleInteractionError(error, interaction) {
