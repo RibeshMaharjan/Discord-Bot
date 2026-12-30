@@ -57,7 +57,7 @@ Review baseline is commit `e0c04b3`. All 19 findings have code or documentation 
 
 ## Verification status after remediation
 
-All 80 offline tests passed across ten individual files on Node.js 22.23.4. Syntax checks and independent review passed.
+All 87 offline tests passed across twelve test files on Node.js 22.23.4. Syntax checks and independent review passed.
 
 | Status | Original findings | Follow-up phases |
 | --- | --- | --- |

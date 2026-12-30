@@ -51,9 +51,11 @@ DISCORD_APPLICATION_ID=replace_with_application_id
 # Optional yt-dlp executable location overrides.
 # YTDLP_DIR=/path/to/directory
 # YTDLP_FILENAME=yt-dlp
+# Optional structured log level (default: info).
+# LOG_LEVEL=info
 ```
 
-Startup requires only `TOKEN`. Manual command deployment also requires the numeric `DISCORD_APPLICATION_ID` from the Developer Portal. For testing, uncomment `DISCORD_GUILD_ID` and enter your server ID. Enable Developer Mode in Discord and right-click the server to copy its ID. Do not commit `.env` or share its contents.
+Startup requires only `TOKEN`. Logs are JSON records, and credential fields are redacted. Manual command deployment also requires the numeric `DISCORD_APPLICATION_ID` from the Developer Portal. For testing, uncomment `DISCORD_GUILD_ID` and enter your server ID. Enable Developer Mode in Discord and right-click the server to copy its ID. Do not commit `.env` or share its contents.
 
 YouTube playback ignores local yt-dlp configuration and needs no cookies. Videos that require account authentication may fail to play.
 
