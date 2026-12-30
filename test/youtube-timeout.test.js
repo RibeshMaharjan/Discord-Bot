@@ -172,12 +172,19 @@ test("/play reports missing options before checking voice access", async (t) => 
   assert.equal(interaction.deferReply.mock.callCount(), 1);
 });
 
-test("/play passes the validated video link to yt-dlp", async (t) => {
+function assertNoCookieOptions(args) {
+  for (const arg of args) {
+    assert.doesNotMatch(arg, /^--cookies(?:-from-browser)?(?:=|$)/);
+  }
+}
+
+test("/play passes the validated video link to yt-dlp without cookie options", async (t) => {
   const video = "https://youtu.be/abcdefghijk";
   const { interaction, execute } = setupPlay(t, "url", `  ${video}  `);
   runExtractor = (_file, args, _options, callback) => {
     assert.equal(args.at(-1), video);
     assert.ok(args.includes("--no-playlist"));
+    assertNoCookieOptions(args);
     callback(null, VIDEO_JSON, "");
   };
 
@@ -274,7 +281,9 @@ test("a playlist queues audio-only and combined fallbacks and counts unplayable 
       formats: [{ url: STREAM_URL, acodec: "none", vcodec: "avc1" }],
     }],
   ]);
+  const extractionCalls = [];
   runExtractor = (_file, args, _options, callback) => {
+    extractionCalls.push(args);
     const video = videos.get(args.at(-1));
     assert.ok(video);
     callback(null, JSON.stringify({ title: "Example video", duration: 30, ...video }), "");
@@ -282,6 +291,9 @@ test("a playlist queues audio-only and combined fallbacks and counts unplayable 
 
   await execute();
 
+  // A failed playlist entry is recoverable, so check every invocation after the command returns.
+  assert.equal(extractionCalls.length, videos.size);
+  extractionCalls.forEach(assertNoCookieOptions);
   assert.deepEqual(player.search.mock.calls.map(({ arguments: args }) => args), [[audioUrl], [combinedUrl]]);
   const queuedUrls = queue.addTrack.mock.calls.map(({ arguments: [track] }) => track.url);
   assert.deepEqual(queuedUrls, [audioUrl, combinedUrl]);

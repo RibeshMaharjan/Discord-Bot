@@ -55,6 +55,8 @@ DISCORD_APPLICATION_ID=replace_with_application_id
 
 Startup requires only `TOKEN`. Manual command deployment also requires the numeric `DISCORD_APPLICATION_ID` from the Developer Portal. For testing, uncomment `DISCORD_GUILD_ID` and enter your server ID. Enable Developer Mode in Discord and right-click the server to copy its ID. Do not commit `.env` or share its contents.
 
+YouTube playback needs no cookie configuration. Videos that require account authentication may fail to play.
+
 ## Register commands
 
 For local installs, run the deployment script after inviting the bot and whenever command definitions change. Docker users can use the container command below.

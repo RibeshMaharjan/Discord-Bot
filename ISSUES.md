@@ -6,14 +6,14 @@ Review baseline is commit `e0c04b3`. Open findings are based on the current sour
 
 | ID | Issue | Suggested fix |
 | --- | --- | --- |
-| 2 | **YouTube cookies can be copied into Docker images.** The bot writes decoded cookies to a shared `cookies.txt` in the working directory. The file persists there and is included by `COPY . .` when present. [.dockerignore](.dockerignore#L8) · [Cookie handling](src/commands/play.js#L52) · [Docker copy](Dockerfile#L17) | Exclude the cookie file from Docker's build context. Use a private temporary file or runtime secret mount for extraction. |
+| 2 | **YouTube cookies could be copied into Docker images.** | **RESOLVED** — Playback no longer reads or writes cookie files, and `cookies.txt` is excluded from Docker and Git. [.dockerignore](.dockerignore#L10) · [.gitignore](.gitignore#L3) · [yt-dlp invocation](src/music/youtube.js#L31) |
 
 ## Medium priority
 
 | ID | Issue | Suggested fix |
 | --- | --- | --- |
 | 7 | **Long queues could exceed Discord's embed description limit.** [Queue rendering](src/utils/queuePagination.js#L28) | **RESOLVED** — `/queue` displays one page of up to 4,096 characters. Previous and Next update the original message using the live queue. [Offline tests](test/queue-pagination.test.js) cover page limits, navigation and stale buttons. |
-| 10 | **YouTube playback requires cookies even when extraction could work without them.** An unset `COOKIE_TXT` throws during decoding, and simultaneous requests share a file that `yt-dlp` can also update. [Cookie handling](src/commands/play.js#L52) · [Invocation](src/commands/play.js#L26) | Treat absent cookies as optional where supported, validate configured cookies, and isolate cookie files across requests. |
+| 10 | **YouTube playback required cookie configuration.** | **RESOLVED** — YouTube extraction no longer reads `COOKIE_TXT` or passes cookie flags. Playback works without cookie configuration, though videos requiring authentication may fail. [yt-dlp invocation](src/music/youtube.js#L31) · [Offline tests](test/youtube-timeout.test.js) |
 | 11 | **YouTube extraction could occupy a command indefinitely.** | **RESOLVED** — YouTube URL and playlist requests have a 60-second processing deadline. Each extraction subprocess has a timeout of up to 15 seconds. The reply counts tracks already added and playlist entries skipped at the deadline. [Offline tests](test/youtube-timeout.test.js) cover subprocess termination, stalled playback, and partial playlist results. |
 | 12 | **The YouTube format filter rejected playable non-Opus audio.** | **RESOLVED** — `/play` prefers audio-only Opus, then other audio-only formats. It falls back to combined video and audio through Discord Player's FFmpeg pipeline. [Format selection](src/music/youtube.js#L47) · [Offline tests](test/youtube-formats.test.js) |
 | 13 | **Failed YouTube enqueue attempts could leave stale track metadata.** | **RESOLVED** — Metadata is staged immediately before adding a track. The enqueue path clears it if the track-add event leaves it unused. [Enqueue cleanup](src/music/youtube-playback.js#L88) |
@@ -35,7 +35,6 @@ Review baseline is commit `e0c04b3`. Open findings are based on the current sour
 - Issue 9. Guild slash commands are registered automatically when the bot joins a server through the guild command manager. [Guild command registration](src/events/guildCreate.js)
 - New server onboarding. New servers get an onboarding prompt with a select menu (custom_id `setup:announcements`) for choosing the announcement channel, with system-channel, first-sendable-channel, and owner-DM fallbacks. Onboarding runs once per server via persisted settings; the channel can also be set with `/setup announcements`. [Guild create handler](src/events/guildCreate.js) · [Select menu handling](src/events/interactionCreate.js) · [Settings store](src/announcement-settings.js)
 - Issue 17. The placeholder test script was replaced with `node --test`; settings, error handling, onboarding, command registration, and select menu interaction coverage now run with `npm test`.
-- Issue 2. YouTube cookies can be copied into Docker images. Added `cookies.txt` to `.dockerignore` to exclude from Docker build context. [Docker ignore](.dockerignore#L10)
 - Issue 1. `/play song` rejects URLs and extractor prefixes before invoking Discord Player, forces search mode, and excludes the attachment extractor from that search. [Search validation](src/utils/validation.js#L4) · [Play command](src/commands/play.js#L77)
 - Issue 5. `/pause`, `/skip`, and `/exit` now require the caller to be in the bot's voice channel before changing playback. [Shared access check](src/utils/validation.js#L48)
 - Issue 6. `/queue` still lists upcoming tracks while playback is idle. `/skip` checks for a current track and confirms the skip only if the player reports success. [Queue command](src/commands/queue.js#L39) · [Skip command](src/commands/skip.js#L28)
