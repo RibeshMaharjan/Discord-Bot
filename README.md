@@ -108,6 +108,10 @@ Selections are stored in `data/announcement-channels.json`. Run one bot process 
 
 ## Docker
 
+Docker uses Node.js 22.24.0 in both stages. The [Bookworm build stage](https://github.com/docker-library/repo-info/blob/master/repos/node/remote/22.24.0-bookworm.md) runs `npm ci` with install scripts enabled. The [Bookworm Slim runtime](https://github.com/docker-library/repo-info/blob/master/repos/node/remote/22.24.0-bookworm-slim.md) copies the installed dependencies without the compiler toolchain. Both stages use pinned multi-platform image digests.
+
+The build sets `YTDLP_URL` so the package installer downloads [yt-dlp 2026.12.12](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12) and verifies the download with SHA-256. Python runs that executable. The runtime stage installs Python and CA certificates from Debian, so their versions can change. It runs yt-dlp and FFmpeg version checks and loads the native Opus module. The locked `ffmpeg-static` package defaults to FFmpeg build `b6.0`.
+
 Build the image from the project root.
 
 ```sh
@@ -125,6 +129,12 @@ Start the bot with a writable volume so announcement settings survive container 
 ```sh
 docker run -d --name discord-bot --env-file .env -v discord-bot-data:/app/data discord-bot
 ```
+
+### Updating Docker versions
+
+- Keep both Node tags on the same release and Debian version. Update each digest from the corresponding official image index.
+- Update the yt-dlp URL and SHA-256 together using the release asset metadata. Local `npm ci` uses the installer default unless you supply an override.
+- Review lockfile changes for native dependencies. Run `docker build --no-cache -t discord-bot .` and check voice playback in a test server before deployment.
 
 ## Troubleshooting
 

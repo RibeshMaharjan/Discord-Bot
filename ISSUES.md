@@ -1,44 +1,39 @@
 # Project review issues
 
-Review baseline is commit `e0c04b3`. Open findings are based on the current source. Live Discord playback and a fresh Docker build remain unverified.
+Review baseline is commit `e0c04b3`. All 19 findings are resolved, including the 18 original issues. Live Discord checks and a fresh Docker build remain pending.
 
-## High priority
+## Resolved issues
 
-| ID | Issue | Suggested fix |
+| ID | Finding | Resolution |
 | --- | --- | --- |
-| 2 | **YouTube cookies could be copied into Docker images.** | **RESOLVED** — Playback no longer reads or writes cookie files, and `cookies.txt` is excluded from Docker and Git. [.dockerignore](.dockerignore#L10) · [.gitignore](.gitignore#L3) · [yt-dlp invocation](src/music/youtube.js#L31) |
+| 1 | `/play song` accepted URLs and extractor prefixes. | Search input rejects URLs and extractor prefixes before Discord Player runs. [Validation](src/utils/validation.js#L4) · [Command](src/commands/play.js#L71) |
+| 2 | YouTube cookies could be copied into Docker images. | Playback no longer reads or writes cookies, and `cookies.txt` is excluded from Docker and Git. [.dockerignore](.dockerignore#L10) · [.gitignore](.gitignore#L3) · [yt-dlp invocation](src/music/youtube.js#L31) |
+| 3 | `/exit` could report success while playback was idle. | The command checks for an active queue before replying. [Exit command](src/commands/exit.js#L22) |
+| 4 | Member announcement channel selection and lookup were unreliable. | `/setup announcements` stores a server channel, and member handlers check the cached channel and send permissions. [Setup command](src/commands/setup.js) · [Channel lookup](src/events/memberAnnouncementChannel.js) |
+| 5 | Playback controls did not require the caller to share the bot's voice channel. | Pause, skip, and exit check voice-channel access. [Shared access check](src/utils/validation.js#L48) |
+| 6 | Queue and skip commands mishandled idle playback. | `/queue` lists upcoming tracks while idle, and `/skip` checks for a current track and successful skip. [Queue command](src/commands/queue.js#L14) · [Skip command](src/commands/skip.js#L25) |
+| 7 | Long queues could exceed Discord's embed description limit. | `/queue` paginates the live queue and updates the existing reply. [Queue rendering](src/utils/queuePagination.js#L36) · [Tests](test/queue-pagination.test.js) |
+| 8 | Notification failures could interrupt other member and playback notifications. | Sends and DMs are handled independently, with sanitized failures. [Player events](src/music/player-events.js) · [Member events](src/events/guildMemberAdd.js) |
+| 9 | Slash commands were not registered when the bot joined a server. | The guild-create handler registers the command list. [Guild command registration](src/events/guildCreate.js#L76) |
+| 10 | YouTube playback required cookie configuration. | Extraction no longer reads `COOKIE_TXT` or passes cookie flags. Videos that require authentication may fail. [yt-dlp invocation](src/music/youtube.js#L31) · [Tests](test/youtube-timeout.test.js) |
+| 11 | YouTube extraction could occupy a command indefinitely. | URL and playlist work has a 60-second deadline, with subprocess timeouts up to 15 seconds and partial-result reporting. [Queue handling](src/music/youtube-playback.js#L46) · [Tests](test/youtube-timeout.test.js) |
+| 12 | The YouTube format filter rejected playable non-Opus audio. | Playback prefers audio-only Opus, accepts other audio-only formats, and falls back to combined audio and video. [Format selection](src/music/youtube.js#L47) · [Tests](test/youtube-formats.test.js) |
+| 13 | Failed enqueue attempts could leave stale track metadata. | Enqueue cleanup clears metadata that the track-add event did not consume. [Enqueue cleanup](src/music/youtube-playback.js#L88) |
+| 14 | `/play` accepted conflicting options and could load extractors before reporting invalid input. | The command requires exactly one option, validates it before extractor loading, and awaits its error reply. [Validation](src/commands/play.js#L58) · [Tests](test/youtube-timeout.test.js) |
+| 15 | Setup instructions were incomplete. | The [README](README.md) covers setup, configuration, commands, Docker, and troubleshooting. |
+| 16 | Startup configuration failures were hard to diagnose. | Startup validates `TOKEN`, deployment validates `DISCORD_APPLICATION_ID`, login failures provide safe guidance, and the client requests only used intents. [Configuration](src/config.js#L5) · [Intents and login](src/index.js#L15) |
+| 17 | The test script was a placeholder. | The project uses Node's test runner and has offline tests for settings, events, commands, and playback helpers. [Test script](package.json#L11) · [Tests](test) |
+| 18 | Docker builds could install different dependencies and yt-dlp versions. | The [Dockerfile](Dockerfile) pins Node by digest, runs `npm ci`, and verifies the pinned yt-dlp download before execution. [Upgrade procedure](README.md#docker) |
+| 19 | Onboarding silently skipped the owner DM because Discord.js lacks `guild.owner`. | The [fallback](src/events/guildCreate.js#L87) calls `guild.fetchOwner()` only when no channel is available. [Tests](test/guild-create.test.js) cover channel priority, successful delivery, and sanitized lookup and DM failures. |
 
-## Medium priority
+## Known limitations
 
-| ID | Issue | Suggested fix |
-| --- | --- | --- |
-| 7 | **Long queues could exceed Discord's embed description limit.** [Queue rendering](src/utils/queuePagination.js#L28) | **RESOLVED** — `/queue` displays one page of up to 4,096 characters. Previous and Next update the original message using the live queue. [Offline tests](test/queue-pagination.test.js) cover page limits, navigation and stale buttons. |
-| 10 | **YouTube playback required cookie configuration.** | **RESOLVED** — YouTube extraction no longer reads `COOKIE_TXT` or passes cookie flags. Playback works without cookie configuration, though videos requiring authentication may fail. [yt-dlp invocation](src/music/youtube.js#L31) · [Offline tests](test/youtube-timeout.test.js) |
-| 11 | **YouTube extraction could occupy a command indefinitely.** | **RESOLVED** — YouTube URL and playlist requests have a 60-second processing deadline. Each extraction subprocess has a timeout of up to 15 seconds. The reply counts tracks already added and playlist entries skipped at the deadline. [Offline tests](test/youtube-timeout.test.js) cover subprocess termination, stalled playback, and partial playlist results. |
-| 12 | **The YouTube format filter rejected playable non-Opus audio.** | **RESOLVED** — `/play` prefers audio-only Opus, then other audio-only formats. It falls back to combined video and audio through Discord Player's FFmpeg pipeline. [Format selection](src/music/youtube.js#L47) · [Offline tests](test/youtube-formats.test.js) |
-| 13 | **Failed YouTube enqueue attempts could leave stale track metadata.** | **RESOLVED** — Metadata is staged immediately before adding a track. The enqueue path clears it if the track-add event leaves it unused. [Enqueue cleanup](src/music/youtube-playback.js#L88) |
-| 14 | **`/play` silently accepted conflicting options and could load extractors before reporting invalid input.** [Validation](src/commands/play.js#L58) | **RESOLVED** — `/play` defers immediately, requires exactly one option, and validates it before loading extractors. The interaction handler awaits the edit that reports validation errors. [Offline tests](test/youtube-timeout.test.js) |
+- Debian APT packages, including Python, can change between builds. The yt-dlp checksum covers only that executable.
+- The YouTube deadline applies after Discord acknowledges the command. Voice connection or playback startup can finish after the deadline. A stalled startup can hold the queue lock, but a timed-out request cannot enqueue another track. [Queue handling](src/music/youtube-playback.js)
+- [Onboarding](src/events/guildCreate.js) records the attempt before delivery. If owner lookup or delivery fails, the bot logs the failure without retrying. Admins can still use `/setup announcements`.
+- Standard YouTube playlist links are processed in order. The [play command](src/commands/play.js) reports queued, failed, and skipped entries.
 
-## Setup and maintenance
+## Pending verification
 
-| ID | Issue | Suggested fix |
-| --- | --- | --- |
-| 15 | **Setup instructions were incomplete.** | **RESOLVED** — The [README](README.md) covers prerequisites, Discord permissions and intents, environment variables, command registration, and local and Docker startup. |
-| 16 | **Startup configuration failures were hard to diagnose.** | **RESOLVED** — Startup validates `TOKEN`, command deployment validates `DISCORD_APPLICATION_ID`, login failures provide safe guidance, and the client requests only intents used by the bot. [Token validation](src/config.js#L7) · [Application ID validation](src/config.js#L17) · [Intents and login](src/index.js#L15) |
-| 18 | **The Docker build leaves dependency resolution and binary versions variable.** The image runs `npm install` with a committed lockfile, and the managed installer fetches its release asset at build time. [Docker install](Dockerfile#L7) · [Managed binary dependency](package.json#L23) | Use the committed dependency tree for clean builds and document or pin the binary version and install behavior. |
-
-## Addressed since the original review
-
-- Issue 11. The deadline covers processing after Discord acknowledges the command. An in-flight voice connection or playback startup can finish after the deadline. If it never settles, it can keep later playback requests waiting for the guild queue lock. A timed-out request cannot add another track after the deadline. [Queue handling](src/music/youtube-playback.js#L46)
-- Issue 4. Server admins set their member announcement channel with `/setup announcements`. Join and leave events resolve that channel through the event server's cache and verify ownership and send permissions. [Setup command](src/commands/setup.js) · [Announcement channel lookup](src/events/memberAnnouncementChannel.js)
-- Issue 8. Player start/finish notifications, join/leave announcements, and welcome/goodbye DMs handle send and DM failures locally without interrupting the other notifications. [Player notifications](src/music/player-events.js) · [Join and leave announcements](src/events/guildMemberAdd.js) · [Departure DMs](src/events/guildMemberRemove.js)
-- Issue 9. Guild slash commands are registered automatically when the bot joins a server through the guild command manager. [Guild command registration](src/events/guildCreate.js)
-- New server onboarding. New servers get an onboarding prompt with a select menu (custom_id `setup:announcements`) for choosing the announcement channel, with system-channel, first-sendable-channel, and owner-DM fallbacks. Onboarding runs once per server via persisted settings; the channel can also be set with `/setup announcements`. [Guild create handler](src/events/guildCreate.js) · [Select menu handling](src/events/interactionCreate.js) · [Settings store](src/announcement-settings.js)
-- Issue 17. The placeholder test script was replaced with `node --test`; settings, error handling, onboarding, command registration, and select menu interaction coverage now run with `npm test`.
-- Issue 1. `/play song` rejects URLs and extractor prefixes before invoking Discord Player, forces search mode, and excludes the attachment extractor from that search. [Search validation](src/utils/validation.js#L4) · [Play command](src/commands/play.js#L77)
-- Issue 5. `/pause`, `/skip`, and `/exit` now require the caller to be in the bot's voice channel before changing playback. [Shared access check](src/utils/validation.js#L48)
-- Issue 6. `/queue` still lists upcoming tracks while playback is idle. `/skip` checks for a current track and confirms the skip only if the player reports success. [Queue command](src/commands/queue.js#L39) · [Skip command](src/commands/skip.js#L28)
-- Issue 3. `/exit` now validates the queue before replying. The command checks for a current track and returns "There is no song playing" when idle, then exits. [Exit command](src/commands/exit.js#L25)
-- The lockfile now includes Discord Player and Discord VoIP 7.2.0 plus `@snazzah/davey`, addressing the dependency gap for Discord voice encryption. A clean-install voice smoke test is still pending. [Discord Player](package-lock.json#L1888) · [Voice package](package-lock.json#L1909) · [DAVE dependency](package-lock.json#L1291)
-- Standard YouTube playlist links pass the playlist-specific validator. Tracks are attempted in order, and the reply reports the actual queued and failed counts. [Playlist validation](src/commands/play.js#L37) · [Enqueue loop](src/commands/play.js#L253)
-- The URL path now resolves metadata once and reports extraction or playback errors through the command handler. The project uses package-managed `yt-dlp` and FFmpeg binaries, and the standalone installs were removed from Docker. [Single-track playback](src/commands/play.js#L316) · [Dependencies](package.json#L20) · [Dockerfile](Dockerfile#L10)
+- Build a clean Docker image and check voice playback with Discord Player, Discord VoIP and `@snazzah/davey` from the [lockfile](package-lock.json).
+- Verify command registration, playback, onboarding, and member events in a Discord test server. Check the owner DM with no sendable channel.

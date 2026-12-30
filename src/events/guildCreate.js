@@ -84,7 +84,10 @@ const registerGuildCommands = catchEvent("Guild command registration", async (gu
   }
 });
 
-const sendOwnerDM = catchEvent("Guild owner DM", (user, message) => user.send(message));
+const sendOwnerDM = catchEvent("Guild owner DM", async (guild, message) => {
+  const owner = await guild.fetchOwner();
+  return owner.user.send(message);
+});
 
 async function guildCreate(guild) {
   const settings = guild.client.announcementSettings;
@@ -116,11 +119,8 @@ async function guildCreate(guild) {
     return;
   }
 
-  // Fallback: DM the guild owner.
-  const owner = guild.owner;
-  if (owner?.user) {
-    await sendOwnerDM(owner.user, message);
-  }
+  // Discord.js exposes no guild.owner property. Save the lookup for the DM fallback.
+  await sendOwnerDM(guild, message);
 }
 
 export default catchEvent("Server setup prompt", guildCreate);

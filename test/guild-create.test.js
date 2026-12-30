@@ -30,7 +30,7 @@ function makeChannel(id, guildId, { sendable = true, send, type = ChannelType.Gu
   };
 }
 
-function mockGuild({ id = "home", systemChannel = null, channels = [], settings = null, commands = null, owner = null } = {}) {
+function mockGuild({ id = "home", systemChannel = null, channels = [], settings = null, commands = null, fetchOwner } = {}) {
   const guild = {
     id,
     client: {
@@ -40,7 +40,7 @@ function mockGuild({ id = "home", systemChannel = null, channels = [], settings 
     members: { me: {} },
     channels: { cache: new Map(channels.map((channel) => [channel.id, channel])) },
     systemChannel,
-    owner,
+    fetchOwner,
   };
   return guild;
 }
@@ -76,13 +76,15 @@ test("guildCreate posts an onboarding prompt with a select menu to the system ch
   const settings = createSettings();
   const systemChannel = makeChannel("sys", "home", { send: systemSend });
   const channel = makeChannel("chan-1", "home", { send: channelSend });
-  const guild = mockGuild({ id: "home", channels: [channel], settings, systemChannel });
+  const fetchOwner = t.mock.fn();
+  const guild = mockGuild({ id: "home", channels: [channel], settings, systemChannel, fetchOwner });
 
   await guildCreate(guild);
   await guildCreate(guild);
 
   assert.equal(systemSend.mock.callCount(), 1);
   assert.equal(channelSend.mock.callCount(), 0);
+  assert.equal(fetchOwner.mock.callCount(), 0);
   assert.equal(settings.isOnboarded("home"), true);
 
   const message = systemSend.mock.calls[0].arguments[0];
@@ -102,27 +104,25 @@ test("guildCreate falls back to the first sendable channel when the system chann
   const settings = createSettings();
   const first = makeChannel("chan-1", "home", { send: firstSend });
   const second = makeChannel("chan-2", "home", { send: secondSend });
-  const guild = mockGuild({ id: "home", channels: [first, second], settings, systemChannel: null });
+  const fetchOwner = t.mock.fn();
+  const guild = mockGuild({ id: "home", channels: [first, second], settings, fetchOwner });
 
   await guildCreate(guild);
 
   assert.equal(firstSend.mock.callCount(), 1);
   assert.equal(secondSend.mock.callCount(), 0);
+  assert.equal(fetchOwner.mock.callCount(), 0);
 });
 
-test("guildCreate DMs the guild owner when no sendable channel exists", async (t) => {
+test("guildCreate fetches and DMs the owner once when no sendable channel exists", async (t) => {
   const dmSend = t.mock.fn();
-  const settings = createSettings();
-  const guild = mockGuild({
-    id: "home",
-    channels: [],
-    settings,
-    systemChannel: null,
-    owner: { user: { send: dmSend } },
-  });
+  const fetchOwner = t.mock.fn(async () => ({ user: { send: dmSend } }));
+  const guild = mockGuild({ fetchOwner });
 
   await guildCreate(guild);
+  await guildCreate(guild);
 
+  assert.equal(fetchOwner.mock.callCount(), 1);
   assert.equal(dmSend.mock.callCount(), 1);
   const message = dmSend.mock.calls[0].arguments[0];
   assert.match(message.content, /could not find a channel/);
@@ -140,7 +140,7 @@ test("guildCreate registers the slash commands for the guild", async (t) => {
     settings,
     commands,
     systemChannel: null,
-    owner: { user: { send: async () => {} } },
+    fetchOwner: async () => ({ user: { send: async () => {} } }),
   });
   guild.commands = { set: guildCommandsSet };
 
@@ -173,12 +173,26 @@ test("guildCreate continues onboarding after command registration fails", async 
   ]);
 });
 
+test("guildCreate logs a failed owner lookup once without exposing private details", async (t) => {
+  const logger = t.mock.method(console, "error", () => {});
+  const fetchOwner = t.mock.fn(async () => {
+    throw new Error("private lookup details");
+  });
+
+  await guildCreate(mockGuild({ fetchOwner }));
+
+  assert.equal(fetchOwner.mock.callCount(), 1);
+  assert.deepEqual(logger.mock.calls.map((call) => call.arguments), [
+    ["Guild owner DM failed (UNEXPECTED_ERROR)."],
+  ]);
+});
+
 test("guildCreate logs a blocked owner DM once without exposing private details", async (t) => {
   const logger = t.mock.method(console, "error", () => {});
   const send = t.mock.fn(async () => {
     throw Object.assign(new Error("private DM details"), { code: 50007 });
   });
-  const guild = mockGuild({ owner: { user: { send } } });
+  const guild = mockGuild({ fetchOwner: async () => ({ user: { send } }) });
 
   await guildCreate(guild);
 
