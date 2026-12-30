@@ -1,6 +1,8 @@
 import { Player } from "discord-player";
 import { Client, Events, GatewayIntentBits } from "discord.js";
+import { loadAnnouncementSettings } from "./announcement-settings.js";
 import { getBotToken } from "./config.js";
+import guildCreate from "./events/guildCreate.js";
 import guildMemberAdd from "./events/guildMemberAdd.js";
 import guildMemberRemove from "./events/guildMemberRemove.js";
 import interactionCreate from "./events/interactionCreate.js";
@@ -20,9 +22,17 @@ const client = new Client({
 });
 
 client.commands = await loadCommands();
+client.announcementSettings = await loadAnnouncementSettings();
 client.player = new Player(client);
 
 client.on(Events.InteractionCreate, interactionCreate);
+client.on(Events.GuildCreate, (guild) => {
+  // Defer guild creation processing until the client is ready so guilds
+  // that already existed when the client started do not replay onboarding.
+  if (client.isReady()) {
+    return guildCreate(guild);
+  }
+});
 client.on(Events.GuildMemberAdd, guildMemberAdd);
 client.on(Events.GuildMemberRemove, guildMemberRemove);
 client.on(Events.Error, (error) => handleEventError(error, "Discord client"));

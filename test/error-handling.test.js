@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import guildCreate from "../src/events/guildCreate.js";
 import guildMemberAdd from "../src/events/guildMemberAdd.js";
 import guildMemberRemove from "../src/events/guildMemberRemove.js";
 import interactionCreate from "../src/events/interactionCreate.js";
@@ -7,6 +8,21 @@ import { buildError, CommandError } from "../src/utils/buildError.js";
 import { catchAsync } from "../src/utils/catchAsync.js";
 
 const ANNOUNCEMENT_CHANNEL_ID = "1079103180853497967";
+
+function mockGuild(id, channelId, channels = []) {
+  return {
+    id,
+    client: {
+      announcementSettings: {
+        getChannelId: (guildId) => (guildId === id ? channelId : undefined),
+        isOnboarded: () => false,
+        setOnboarded: async () => {},
+      },
+    },
+    members: { me: {} },
+    channels: { cache: new Map(channels) },
+  };
+}
 
 test("catchAsync preserves the handler context, results, and arguments", async () => {
   const errors = [];
@@ -80,16 +96,14 @@ test("member announcements and DMs run independently when either fails", async (
     const calls = [];
     const channel = {
       guildId: "home",
+      permissionsFor: () => ({ has: () => true }),
       send() {
         calls.push("channel");
         if (failAnnouncement) throw new Error("channel blocked");
       },
     };
     const member = {
-      guild: {
-        id: channel.guildId,
-        channels: { cache: new Map([[ANNOUNCEMENT_CHANNEL_ID, channel]]) },
-      },
+      guild: mockGuild(channel.guildId, ANNOUNCEMENT_CHANNEL_ID, [[ANNOUNCEMENT_CHANNEL_ID, channel]]),
       async send() {
         calls.push("DM");
         if (!failAnnouncement) throw { code: 50007 };
@@ -118,10 +132,11 @@ test("member events only announce in a sendable channel in the event guild", asy
       [],
       [[ANNOUNCEMENT_CHANNEL_ID, otherGuildChannel]],
       [[ANNOUNCEMENT_CHANNEL_ID, { guildId: "home" }]],
+      [[ANNOUNCEMENT_CHANNEL_ID, { guildId: "home", send, permissionsFor: () => ({ has: () => false }) }]],
     ]) {
       await handler({
         client: { channels: { cache: globalCache } },
-        guild: { id: "home", channels: { cache: new Map(channels) } },
+        guild: mockGuild("home", ANNOUNCEMENT_CHANNEL_ID, channels),
         send: sendDm,
       });
     }
@@ -130,4 +145,18 @@ test("member events only announce in a sendable channel in the event guild", asy
   assert.equal(send.mock.callCount(), 0);
   assert.equal(sendDm.mock.callCount(), 0);
   assert.equal(logger.mock.callCount(), 0);
+});
+
+test("member announcements and DMs wait for the server to be configured", async (t) => {
+  t.mock.method(console, "log", () => {});
+  const send = t.mock.fn();
+  const sendDm = t.mock.fn();
+  const channel = { guildId: "home", send, permissionsFor: () => ({ has: () => true }) };
+  const guild = mockGuild("home", undefined, [[ANNOUNCEMENT_CHANNEL_ID, channel]]);
+
+  await guildMemberAdd({ guild, send: sendDm });
+  await guildMemberRemove({ guild, send: sendDm });
+
+  assert.equal(send.mock.callCount(), 0);
+  assert.equal(sendDm.mock.callCount(), 0);
 });

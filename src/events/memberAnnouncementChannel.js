@@ -1,9 +1,15 @@
-const MEMBER_ANNOUNCEMENT_CHANNEL_ID = "1079103180853497967";
+export function canSendGuildMessage(guild, channel) {
+  const botMember = guild.members.me;
+  return Boolean(botMember) &&
+    channel?.guildId === guild.id &&
+    typeof channel.send === "function" &&
+    channel.permissionsFor?.(botMember)?.has(["ViewChannel", "SendMessages"]) === true;
+}
 
 export function getMemberAnnouncementChannel(guild) {
-  const channel = guild.channels.cache.get(MEMBER_ANNOUNCEMENT_CHANNEL_ID);
-  if (channel?.guildId !== guild.id || typeof channel?.send !== "function") {
-    return null;
-  }
-  return channel;
+  const channelId = guild.client.announcementSettings.getChannelId(guild.id);
+  if (!channelId) return null;
+
+  const channel = guild.channels.cache.get(channelId);
+  return canSendGuildMessage(guild, channel) ? channel : null;
 }

@@ -1,0 +1,235 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ChannelType, PermissionsBitField, SlashCommandBuilder } from "discord.js";
+import guildCreate from "../src/events/guildCreate.js";
+import interactionCreate from "../src/events/interactionCreate.js";
+
+const SELECT_MENU_CUSTOM_ID = "setup:announcements";
+
+function createSettings() {
+  const state = { channelIds: new Map(), onboarded: new Set() };
+  return {
+    getChannelId: (guildId) => state.channelIds.get(guildId),
+    isOnboarded: (guildId) => state.onboarded.has(guildId),
+    async setChannelId(guildId, channelId) {
+      state.channelIds.set(guildId, channelId);
+    },
+    async setOnboarded(guildId) {
+      state.onboarded.add(guildId);
+    },
+  };
+}
+
+function makeChannel(id, guildId, { sendable = true, send, type = ChannelType.GuildText } = {}) {
+  return {
+    id,
+    guildId,
+    type,
+    send: send ?? (sendable ? (async () => {}) : undefined),
+    permissionsFor: () => ({ has: () => sendable }),
+  };
+}
+
+function mockGuild({ id = "home", systemChannel = null, channels = [], settings = null, commands = null, owner = null } = {}) {
+  const guild = {
+    id,
+    client: {
+      announcementSettings: settings ?? createSettings(),
+      commands: commands ?? new Map(),
+    },
+    members: { me: {} },
+    channels: { cache: new Map(channels.map((channel) => [channel.id, channel])) },
+    systemChannel,
+    owner,
+  };
+  return guild;
+}
+
+test("guildCreate does nothing when the server already has an announcement channel", async (t) => {
+  const send = t.mock.fn();
+  const settings = createSettings();
+  await settings.setChannelId("home", "chan-1");
+  const channel = makeChannel("chan-1", "home", { send });
+  const guild = mockGuild({ id: "home", channels: [channel], settings, systemChannel: channel });
+
+  await guildCreate(guild);
+
+  assert.equal(send.mock.callCount(), 0);
+});
+
+test("guildCreate skips servers that are already onboarded", async (t) => {
+  const send = t.mock.fn();
+  const settings = createSettings();
+  await settings.setOnboarded("home");
+  const channel = makeChannel("chan-1", "home", { send });
+  const guild = mockGuild({ id: "home", channels: [channel], settings, systemChannel: channel });
+
+  await guildCreate(guild);
+
+  assert.equal(send.mock.callCount(), 0);
+  assert.equal(settings.isOnboarded("home"), true);
+});
+
+test("guildCreate posts an onboarding prompt with a select menu to the system channel, only once per server", async (t) => {
+  const systemSend = t.mock.fn();
+  const channelSend = t.mock.fn();
+  const settings = createSettings();
+  const systemChannel = makeChannel("sys", "home", { send: systemSend });
+  const channel = makeChannel("chan-1", "home", { send: channelSend });
+  const guild = mockGuild({ id: "home", channels: [channel], settings, systemChannel });
+
+  await guildCreate(guild);
+  await guildCreate(guild);
+
+  assert.equal(systemSend.mock.callCount(), 1);
+  assert.equal(channelSend.mock.callCount(), 0);
+  assert.equal(settings.isOnboarded("home"), true);
+
+  const message = systemSend.mock.calls[0].arguments[0];
+  assert.match(message.content, /Thanks for adding me/);
+  assert.ok(Array.isArray(message.components));
+  const row = message.components[0];
+  assert.equal(row.type, 1);
+  const menu = row.components[0];
+  assert.equal(menu.custom_id, SELECT_MENU_CUSTOM_ID);
+  assert.equal(menu.options.length, 2);
+  assert.deepEqual(menu.options.map((option) => option.value), ["chan-1", "sys"]);
+});
+
+test("guildCreate falls back to the first sendable channel when the system channel is unavailable", async (t) => {
+  const firstSend = t.mock.fn();
+  const secondSend = t.mock.fn();
+  const settings = createSettings();
+  const first = makeChannel("chan-1", "home", { send: firstSend });
+  const second = makeChannel("chan-2", "home", { send: secondSend });
+  const guild = mockGuild({ id: "home", channels: [first, second], settings, systemChannel: null });
+
+  await guildCreate(guild);
+
+  assert.equal(firstSend.mock.callCount(), 1);
+  assert.equal(secondSend.mock.callCount(), 0);
+});
+
+test("guildCreate DMs the guild owner when no sendable channel exists", async (t) => {
+  const dmSend = t.mock.fn();
+  const settings = createSettings();
+  const guild = mockGuild({
+    id: "home",
+    channels: [],
+    settings,
+    systemChannel: null,
+    owner: { user: { send: dmSend } },
+  });
+
+  await guildCreate(guild);
+
+  assert.equal(dmSend.mock.callCount(), 1);
+  const message = dmSend.mock.calls[0].arguments[0];
+  assert.match(message.content, /could not find a channel/);
+});
+
+test("guildCreate registers the slash commands for the guild", async (t) => {
+  const settings = createSettings();
+  const commandData = new SlashCommandBuilder().setName("setup").setDescription("Configure");
+  const commandModule = { default: { data: commandData, execute: async () => {} } };
+  const commands = new Map([["setup", commandModule]]);
+  const guildCommandsSet = t.mock.fn();
+  const guild = mockGuild({
+    id: "home",
+    channels: [],
+    settings,
+    commands,
+    systemChannel: null,
+    owner: { user: { send: async () => {} } },
+  });
+  guild.commands = { set: guildCommandsSet };
+
+  await guildCreate(guild);
+
+  assert.equal(guildCommandsSet.mock.callCount(), 1);
+  const [commandList] = guildCommandsSet.mock.calls[0].arguments;
+  assert.equal(commandList.length, 1);
+  assert.equal(commandList[0].name, "setup");
+});
+
+test("select menu interaction sets the announcement channel", async (t) => {
+  const settings = createSettings();
+  const channel = makeChannel("chan-1", "home", { send: t.mock.fn() });
+  const guild = mockGuild({ id: "home", channels: [channel], settings });
+  const reply = t.mock.fn(async () => {});
+  const interaction = {
+    customId: SELECT_MENU_CUSTOM_ID,
+    guild,
+    values: ["chan-1"],
+    memberPermissions: { has: (flag) => flag === PermissionsBitField.Flags.ManageGuild },
+    client: { announcementSettings: settings },
+    reply,
+  };
+
+  await interactionCreate(interaction);
+
+  assert.equal(settings.getChannelId("home"), "chan-1");
+  assert.equal(reply.mock.callCount(), 1);
+  assert.match(reply.mock.calls[0].arguments[0].content, /<#chan-1>/);
+});
+
+test("select menu interaction requires the Manage Server permission", async (t) => {
+  const settings = createSettings();
+  const channel = makeChannel("chan-1", "home", { send: t.mock.fn() });
+  const guild = mockGuild({ id: "home", channels: [channel], settings });
+  const reply = t.mock.fn(async () => {});
+  const interaction = {
+    customId: SELECT_MENU_CUSTOM_ID,
+    guild,
+    values: ["chan-1"],
+    memberPermissions: { has: () => false },
+    client: { announcementSettings: settings },
+    reply,
+  };
+
+  await interactionCreate(interaction);
+
+  assert.equal(settings.getChannelId("home"), undefined);
+  assert.equal(reply.mock.callCount(), 1);
+  assert.match(reply.mock.calls[0].arguments[0].content, /Manage Server permission/);
+});
+
+test("select menu interaction rejects an unknown channel", async (t) => {
+  const settings = createSettings();
+  const guild = mockGuild({ id: "home", channels: [], settings });
+  const reply = t.mock.fn(async () => {});
+  const interaction = {
+    customId: SELECT_MENU_CUSTOM_ID,
+    guild,
+    values: ["missing"],
+    memberPermissions: { has: (flag) => flag === PermissionsBitField.Flags.ManageGuild },
+    client: { announcementSettings: settings },
+    reply,
+  };
+
+  await interactionCreate(interaction);
+
+  assert.equal(reply.mock.callCount(), 1);
+  assert.match(reply.mock.calls[0].arguments[0].content, /no longer exists/);
+});
+
+test("select menu interaction rejects a channel that is not sendable", async (t) => {
+  const settings = createSettings();
+  const channel = makeChannel("chan-1", "home", { sendable: false, send: t.mock.fn() });
+  const guild = mockGuild({ id: "home", channels: [channel], settings });
+  const reply = t.mock.fn(async () => {});
+  const interaction = {
+    customId: SELECT_MENU_CUSTOM_ID,
+    guild,
+    values: ["chan-1"],
+    memberPermissions: { has: (flag) => flag === PermissionsBitField.Flags.ManageGuild },
+    client: { announcementSettings: settings },
+    reply,
+  };
+
+  await interactionCreate(interaction);
+
+  assert.equal(settings.getChannelId("home"), undefined);
+  assert.equal(reply.mock.callCount(), 1);
+  assert.match(reply.mock.calls[0].arguments[0].content, /don't have permission/);
+});

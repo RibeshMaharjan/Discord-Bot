@@ -6,4 +6,5 @@ Dockerfile
 .gitignore
 .husky
 .env
+data/
 docker-compose*

@@ -32,7 +32,7 @@ Review baseline is commit `e0c04b3`. Open findings are based on the current sour
 
 ## Addressed since the original review
 
-- Issue 4. Join and leave events resolve the existing announcement channel through the event server's cache and verify that the channel belongs to that server before sending. [Announcement channel lookup](src/events/memberAnnouncementChannel.js#L3)
+- Issue 4. Server admins set their member announcement channel with `/setup announcements`. Join and leave events resolve that channel through the event server's cache and verify ownership and send permissions. [Setup command](src/commands/setup.js) · [Announcement channel lookup](src/events/memberAnnouncementChannel.js)
 - Issue 1. `/play song` rejects URLs and extractor prefixes before invoking Discord Player, forces search mode, and excludes the attachment extractor from that search. [Search validation](src/utils/validation.js#L4) · [Play command](src/commands/play.js#L77)
 - Issue 5. `/pause`, `/skip`, and `/exit` now require the caller to be in the bot's voice channel before changing playback. [Shared access check](src/utils/validation.js#L48)
 - Issue 6. `/queue` still lists upcoming tracks while playback is idle. `/skip` checks for a current track and confirms the skip only if the player reports success. [Queue command](src/commands/queue.js#L39) · [Skip command](src/commands/skip.js#L28)
