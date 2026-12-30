@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { promisify } from "node:util";
 import { AsyncQueue, Player } from "discord-player";
 import { Client, GatewayIntentBits } from "discord.js";
+import { CommandError } from "../src/utils/buildError.js";
 
 const execFile = childProcess.execFile;
 let runExtractor;
@@ -58,7 +59,7 @@ const STREAM_URL = "https://example.com/audio";
 const VIDEO_JSON = JSON.stringify({
   title: "Example video",
   duration: 30,
-  formats: [{ acodec: "opus", url: STREAM_URL }],
+  formats: [{ acodec: "opus", vcodec: "none", url: STREAM_URL }],
 });
 
 function setupPlay(t, option, url) {
@@ -66,8 +67,10 @@ function setupPlay(t, option, url) {
   const player = new Player(client, { lagMonitor: 0, queryCache: null, overrideFallbackContext: false });
   t.after(() => player.destroy());
   t.mock.method(player.extractors, "loadMulti", async () => {});
-  const track = { url: STREAM_URL };
-  t.mock.method(player, "search", async () => ({ isEmpty: () => false, tracks: [track] }));
+  t.mock.method(player, "search", async (streamUrl) => ({
+    isEmpty: () => false,
+    tracks: [{ url: streamUrl }],
+  }));
   const voice = { id: "voice", permissionsFor: () => ({ has: () => true }) };
   const queue = {
     channel: voice,
@@ -90,7 +93,6 @@ function setupPlay(t, option, url) {
   return {
     player,
     queue,
-    track,
     interaction,
     execute: () => player.context.provide({ guild }, () => playCommand.execute({ interaction })),
   };
@@ -113,7 +115,7 @@ function verifyReply(interaction, footer) {
 }
 
 test("playlist continues after a subprocess timeout and reports partial results at the deadline", async (t) => {
-  const { player, queue, track, interaction, execute } = setupPlay(t, "playlist", PLAYLIST_URL);
+  const { player, queue, interaction, execute } = setupPlay(t, "playlist", PLAYLIST_URL);
   const log = t.mock.method(console, "error", () => {});
   let now = 0;
   t.mock.method(performance, "now", () => now);
@@ -153,9 +155,56 @@ test("playlist continues after a subprocess timeout and reports partial results 
 
   assert.deepEqual(requested, [PLAYLIST_URL, "first", "second", "third"]);
   assert.deepEqual(timeouts, [15_000, 15_000, 5_000, 1_000]);
-  assert.deepEqual(queue.addTrack.mock.calls.map(({ arguments: args }) => args), [[track]]);
+  assert.deepEqual(queue.addTrack.mock.calls.map(({ arguments: args }) => args), [[{ url: STREAM_URL }]]);
   assert.equal(log.mock.callCount(), 1);
   verifyReply(interaction, "Count: 1 (1 failed, 2 skipped due to timeout)");
+});
+
+test("a playlist queues audio-only and combined fallbacks and counts unplayable entries", async (t) => {
+  const { player, queue, interaction, execute } = setupPlay(t, "playlist", PLAYLIST_URL);
+  const log = t.mock.method(console, "error", () => {});
+  const audioUrl = "https://example.com/audio-only";
+  const combinedUrl = "https://example.com/combined";
+  const videos = new Map([
+    [PLAYLIST_URL, {
+      title: "Mixed formats",
+      entries: ["audio-only", "combined", "video-only"].map((url) => ({ url })),
+    }],
+    ["audio-only", {
+      formats: [{ url: audioUrl, acodec: "mp4a.40.2", vcodec: "none" }],
+    }],
+    ["combined", {
+      formats: [{ url: combinedUrl, acodec: "mp4a.40.2", vcodec: "avc1" }],
+    }],
+    ["video-only", {
+      formats: [{ url: STREAM_URL, acodec: "none", vcodec: "avc1" }],
+    }],
+  ]);
+  runExtractor = (_file, args, _options, callback) => {
+    const video = videos.get(args.at(-1));
+    assert.ok(video);
+    callback(null, JSON.stringify({ title: "Example video", duration: 30, ...video }), "");
+  };
+
+  await execute();
+
+  assert.deepEqual(player.search.mock.calls.map(({ arguments: args }) => args), [[audioUrl], [combinedUrl]]);
+  const queuedUrls = queue.addTrack.mock.calls.map(({ arguments: [track] }) => track.url);
+  assert.deepEqual(queuedUrls, [audioUrl, combinedUrl]);
+  assert.equal(log.mock.callCount(), 1);
+  verifyReply(interaction, "Count: 2 (1 failed)");
+});
+
+test("a single video without playable formats returns the existing command error", async (t) => {
+  const { player, queue, execute } = setupPlay(t, "url", VIDEO_URL);
+  runExtractor = (_file, _args, _options, callback) => callback(null, '{"formats":{}}', "");
+
+  await assert.rejects(execute(), {
+    constructor: CommandError,
+    message: "No audio stream found for this URL.",
+  });
+  assert.equal(player.search.mock.callCount(), 0);
+  assert.equal(queue.addTrack.mock.callCount(), 0);
 });
 
 test("a stalled extractor load times out before any subprocess starts", { timeout: 2_000 }, async (t) => {

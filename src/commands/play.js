@@ -10,6 +10,7 @@ import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
 import {
   getYouTubePlaylistUrl,
   getYtDlpInfo,
+  selectYouTubeAudioFormat,
   YOUTUBE_REQUEST_TIMEOUT_MS,
   YouTubeExtractionTimeoutError,
 } from "../music/youtube.js";
@@ -206,10 +207,8 @@ export default {
         "--format", "bestaudio/best", "--no-playlist",
       ], deadline);
 
-      const audioFormat = video.formats?.find(
-        (format) => format.acodec === "opus"
-      );
-      if (!audioFormat?.url) {
+      const audioFormat = selectYouTubeAudioFormat(video?.formats);
+      if (audioFormat === null) {
         throw new CommandError("No audio stream found for this URL.");
       }
 

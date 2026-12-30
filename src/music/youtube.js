@@ -44,6 +44,42 @@ export async function getYtDlpInfo(url, args, deadline = Infinity) {
   }
 }
 
+export function selectYouTubeAudioFormat(formats) {
+  if (!Array.isArray(formats)) return null;
+
+  let audioOnly = null;
+  let combined = null;
+  // yt-dlp sorts formats from worst to best. Keep the first match in each tier.
+  for (let index = formats.length - 1; index >= 0; index--) {
+    const format = formats[index];
+    if (
+      typeof format?.acodec !== "string" || !format.acodec ||
+      format.acodec === "none" || format.acodec === "unknown" ||
+      typeof format.vcodec !== "string" || !format.vcodec ||
+      format.vcodec === "unknown" || format.has_drm
+    ) continue;
+
+    if (format.protocol !== undefined && format.protocol !== "http" && format.protocol !== "https") {
+      continue;
+    }
+    if (typeof format.url !== "string" || !URL.canParse(format.url)) continue;
+    const url = new URL(format.url);
+    if (
+      (url.protocol !== "http:" && url.protocol !== "https:") ||
+      /\.(?:m3u8?|mpd)$/i.test(url.pathname)
+    ) continue;
+
+    if (format.vcodec === "none") {
+      if (format.acodec === "opus") return format;
+      audioOnly ??= format;
+    } else {
+      combined ??= format;
+    }
+  }
+
+  return audioOnly ?? combined;
+}
+
 export function getYouTubePlaylistUrl(url) {
   if (!URL.canParse(url)) return null;
 
