@@ -152,6 +152,42 @@ test("guildCreate registers the slash commands for the guild", async (t) => {
   assert.equal(commandList[0].name, "setup");
 });
 
+test("guildCreate continues onboarding after command registration fails", async (t) => {
+  const logger = t.mock.method(console, "error", () => {});
+  const send = t.mock.fn();
+  const guild = mockGuild({
+    commands: new Map([["setup", { data: { name: "setup" } }]]),
+    systemChannel: makeChannel("system", "home", { send }),
+  });
+  guild.commands = {
+    async set() {
+      throw Object.assign(new Error("private registration details"), { code: "ECONNRESET" });
+    },
+  };
+
+  await guildCreate(guild);
+
+  assert.equal(send.mock.callCount(), 1);
+  assert.deepEqual(logger.mock.calls.map((call) => call.arguments), [
+    ["Guild command registration failed (ECONNRESET)."],
+  ]);
+});
+
+test("guildCreate logs a blocked owner DM once without exposing private details", async (t) => {
+  const logger = t.mock.method(console, "error", () => {});
+  const send = t.mock.fn(async () => {
+    throw Object.assign(new Error("private DM details"), { code: 50007 });
+  });
+  const guild = mockGuild({ owner: { user: { send } } });
+
+  await guildCreate(guild);
+
+  assert.equal(send.mock.callCount(), 1);
+  assert.deepEqual(logger.mock.calls.map((call) => call.arguments), [
+    ["Guild owner DM could not deliver a DM (50007)."],
+  ]);
+});
+
 test("select menu interaction sets the announcement channel", async (t) => {
   const settings = createSettings();
   const channel = makeChannel("chan-1", "home", { send: t.mock.fn() });

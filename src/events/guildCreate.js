@@ -73,20 +73,18 @@ function buildOnboardingMessage(guild) {
   };
 }
 
-async function registerGuildCommands(guild) {
-  try {
-    const commands = [];
-    for (const command of guild.client.commands.values()) {
-      const data = command?.default?.data ?? command?.data;
-      if (data) commands.push(data);
-    }
-    if (commands.length > 0) {
-      await guild.commands.set(commands);
-    }
-  } catch (error) {
-    console.error(`Failed to register commands for guild ${guild.id}:`, error?.message ?? error);
+const registerGuildCommands = catchEvent("Guild command registration", async (guild) => {
+  const commands = [];
+  for (const command of guild.client.commands.values()) {
+    const data = command?.default?.data ?? command?.data;
+    if (data) commands.push(data);
   }
-}
+  if (commands.length > 0) {
+    await guild.commands.set(commands);
+  }
+});
+
+const sendOwnerDM = catchEvent("Guild owner DM", (user, message) => user.send(message));
 
 async function guildCreate(guild) {
   const settings = guild.client.announcementSettings;
@@ -96,7 +94,7 @@ async function guildCreate(guild) {
   // Onboarding happens only once per server.
   await settings.setOnboarded(guild.id);
 
-  // Register the slash commands for this guild automatically.
+  // Continue onboarding if slash command registration fails.
   await registerGuildCommands(guild);
 
   const message = buildOnboardingMessage(guild);
@@ -121,11 +119,7 @@ async function guildCreate(guild) {
   // Fallback: DM the guild owner.
   const owner = guild.owner;
   if (owner?.user) {
-    try {
-      await owner.user.send(message);
-    } catch (error) {
-      console.error(`Failed to DM guild owner in guild ${guild.id}:`, error?.message ?? error);
-    }
+    await sendOwnerDM(owner.user, message);
   }
 }
 

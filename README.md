@@ -14,7 +14,7 @@ The project includes managed FFmpeg and Opus dependencies. No separate FFmpeg in
 
 ## Discord application setup
 
-Create an application in the [Discord Developer Portal](https://discord.com/developers/applications), add a bot, and copy its token. Keep the token private. Under **Bot**, enable the **Server Members Intent** and **Message Content Intent**, since the client requests both privileged intents.
+Create an application in the [Discord Developer Portal](https://discord.com/developers/applications), add a bot, and copy its token. Keep the token private. Under **Bot**, enable the **Server Members Intent** so join and leave announcements can work. The bot does not need the Message Content Intent.
 
 Invite the bot using the OAuth2 URL Generator with the `bot` and `applications.commands` scopes. Grant permissions to view channels, send messages, embed links, connect to voice, and speak. The bot needs **View Channel** and **Send Messages** in the announcement channel. `/setup announcements` is limited to members with **Manage Server**.
 
@@ -126,7 +126,7 @@ docker run -d --name discord-bot --env-file .env -v discord-bot-data:/app/data d
 
 ## Troubleshooting
 
-- **Bot does not start** — Check `TOKEN` and confirm it belongs to the bot application.
+- **Bot does not start** — Follow the startup message. For an invalid token, check `TOKEN` and confirm it belongs to the bot application. For a connection or intent error, check network access and enable Server Members Intent in the Developer Portal.
 - **Commands are missing** — Run `bun run deploy-commands` with the intended application ID and optional server ID.
 - **Member announcements do not arrive** — Enable Server Members Intent and choose a channel with `/setup announcements`.
 - **Playback cannot join or speak** — Check the bot's Connect and Speak permissions in the voice channel.

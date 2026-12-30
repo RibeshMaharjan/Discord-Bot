@@ -8,16 +8,15 @@ import guildMemberRemove from "./events/guildMemberRemove.js";
 import interactionCreate from "./events/interactionCreate.js";
 import { loadCommands } from "./load-commands.js";
 import { registerPlayerEvents } from "./music/player-events.js";
-import { handleEventError } from "./utils/errorHandler.js";
+import { catchAsync } from "./utils/catchAsync.js";
+import { handleEventError, handleLoginError } from "./utils/errorHandler.js";
 
 const token = getBotToken();
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMembers,
-    GatewayIntentBits.GuildMessages,
     GatewayIntentBits.GuildVoiceStates,
-    GatewayIntentBits.MessageContent,
   ],
 });
 
@@ -38,4 +37,8 @@ client.on(Events.GuildMemberRemove, guildMemberRemove);
 client.on(Events.Error, (error) => handleEventError(error, "Discord client"));
 registerPlayerEvents(client.player);
 
-await client.login(token);
+const login = catchAsync(
+  () => client.login(token),
+  (error) => handleLoginError(error, client.player)
+);
+await login();

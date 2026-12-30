@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { DiscordjsErrorCodes } from "discord.js";
 import guildCreate from "../src/events/guildCreate.js";
 import guildMemberAdd from "../src/events/guildMemberAdd.js";
 import guildMemberRemove from "../src/events/guildMemberRemove.js";
 import interactionCreate from "../src/events/interactionCreate.js";
 import { buildError, CommandError } from "../src/utils/buildError.js";
 import { catchAsync } from "../src/utils/catchAsync.js";
+import { handleLoginError } from "../src/utils/errorHandler.js";
 
 const ANNOUNCEMENT_CHANNEL_ID = "1079103180853497967";
 
@@ -45,6 +47,41 @@ test("buildError exposes only known messages", () => {
   assert.match(buildError({ code: "InteractionNotReplied" }).message, /respond in time/);
   assert.equal(buildError({ code: 10062 }).message, null);
   assert.deepEqual(buildError({ code: "private", message: "private" }), buildError(null));
+});
+
+test("invalid bot tokens trigger safe login guidance and player cleanup", async (t) => {
+  const originalExitCode = process.exitCode;
+  t.after(() => { process.exitCode = originalExitCode; });
+  const logger = t.mock.method(console, "error", () => {});
+  const destroy = t.mock.fn(async () => {});
+  const error = Object.assign(new Error("private token"), { code: DiscordjsErrorCodes.TokenInvalid });
+
+  await handleLoginError(error, { destroy });
+
+  assert.equal(process.exitCode, 1);
+  assert.equal(destroy.mock.callCount(), 1);
+  assert.deepEqual(logger.mock.calls.map((call) => call.arguments), [
+    ["Discord login failed. Check that TOKEN is a valid bot token."],
+  ]);
+});
+
+test("login and cleanup failures keep private details out of diagnostics", async (t) => {
+  const originalExitCode = process.exitCode;
+  t.after(() => { process.exitCode = originalExitCode; });
+  const logger = t.mock.method(console, "error", () => {});
+  const player = {
+    async destroy() {
+      throw Object.assign(new Error("private cleanup details"), { code: "ECONNRESET" });
+    },
+  };
+
+  await handleLoginError(new Error("private connection details"), player);
+
+  assert.equal(process.exitCode, 1);
+  assert.equal(logger.mock.callCount(), 2);
+  assert.match(logger.mock.calls[0].arguments[0], /connection.*Server Members Intent/);
+  assert.deepEqual(logger.mock.calls[1].arguments, ["Player cleanup failed (ECONNRESET)."]);
+  assert.ok(logger.mock.calls.every(({ arguments: args }) => !args.join(" ").includes("private")));
 });
 
 test("failed commands and failed error delivery are handled at the dispatcher", async (t) => {
