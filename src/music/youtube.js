@@ -14,7 +14,7 @@ const ytDlpBinDir = fileURLToPath(new URL("../bin/", import.meta.resolve("@distu
 
 export class YouTubeExtractionTimeoutError extends CommandError {
   constructor() {
-    super("YouTube extraction timed out. Please try again.");
+    super("YouTube extraction timed out. Please try again.", "ETIMEDOUT");
   }
 }
 

@@ -1,3 +1,5 @@
+import logger from "../utils/logger.js";
+
 export function canSendGuildMessage(guild, channel) {
   const botMember = guild.members.me;
   return Boolean(botMember) &&
@@ -11,5 +13,7 @@ export function getMemberAnnouncementChannel(guild) {
   if (!channelId) return null;
 
   const channel = guild.channels.cache.get(channelId);
-  return canSendGuildMessage(guild, channel) ? channel : null;
+  if (canSendGuildMessage(guild, channel)) return channel;
+  logger.warn({ guildId: guild.id, channelId }, "Configured announcement channel unavailable");
+  return null;
 }

@@ -4,11 +4,12 @@ import { syncBuiltinESMExports } from "node:module";
 import { test } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { promisify } from "node:util";
-import { AsyncQueue, Player } from "discord-player";
+import { AsyncQueue, GuildQueueEvent, Player } from "discord-player";
 import { Client, GatewayIntentBits } from "discord.js";
 import interactionCreate from "../src/events/interactionCreate.js";
-import { CommandError } from "../src/utils/buildError.js";
+import { registerPlayerEvents } from "../src/music/player-events.js";
 import logger from "../src/utils/logger.js";
+import { CommandError } from "../src/utils/buildError.js";
 
 const execFile = childProcess.execFile;
 let runExtractor;
@@ -25,7 +26,7 @@ mockExecFile[promisify.custom] = (...args) => new Promise((resolve, reject) => {
 childProcess.execFile = mockExecFile;
 syncBuiltinESMExports();
 const { getYtDlpInfo, YouTubeExtractionTimeoutError } = await import("../src/music/youtube.js");
-const { YouTubeRequestTimeoutError } = await import("../src/music/youtube-playback.js");
+const { beforeYouTubeDeadline, YouTubeRequestTimeoutError } = await import("../src/music/youtube-playback.js");
 const { default: playCommand } = await import("../src/commands/play.js");
 const { runWithRequestContext } = await import("../src/utils/request-context.js");
 childProcess.execFile = execFile;
@@ -175,7 +176,6 @@ for (const [name, options, message] of [
   test(`/play rejects ${name} before loading extractors and awaits the error reply`, async (t) => {
     const { player, queue, interaction } = setupPlay(t);
     t.mock.method(player, "play", async () => assert.fail("Invalid options must stop playback."));
-    t.mock.method(logger, "error", () => {});
     const reply = Promise.withResolvers();
     interaction.client = { commands: new Map([["play", { default: playCommand }]]) };
     interaction.commandName = "play";
@@ -219,6 +219,48 @@ function assertNoCookieOptions(args) {
   }
 }
 
+test("/play reports extraction failure once with safe identifiers", async (t) => {
+  const { player, interaction } = setupPlay(t, "url", VIDEO_URL);
+  const log = t.mock.method(logger, "error", () => {});
+  const failure = Object.assign(new Error("private URL"), { code: 1, stderr: "private output" });
+  runExtractor = (_file, _args, _options, callback) => callback(failure);
+  interaction.id = "123";
+  interaction.guild.id = "456";
+  interaction.client = { commands: new Map([["play", { default: playCommand }]]) };
+  interaction.commandName = "play";
+  interaction.isChatInputCommand = () => true;
+  interaction.deferred = true;
+  await player.context.provide({ guild: interaction.guild }, () => interactionCreate(interaction));
+  assert.equal(log.mock.callCount(), 1);
+  const [fields] = log.mock.calls[0].arguments;
+  assert.equal(fields.event, "interaction.completed");
+  assert.equal(fields.commandName, "play");
+  assert.equal(fields.errorCode, "UNEXPECTED_ERROR");
+  assert.equal(fields.guildId, "456");
+  assert.equal(fields.interactionId, "123");
+  assert.equal(fields.exitCode, 1);
+  assert.doesNotMatch(JSON.stringify(log.mock.calls[0].arguments), /private/);
+  assert.equal(interaction.editReply.mock.callCount(), 1);
+});
+
+test("/play logs playlist extraction timeout once and preserves the timeout reply", async (t) => {
+  const { player, interaction } = setupPlay(t, "playlist", PLAYLIST_URL);
+  const warn = t.mock.method(logger, "warn", () => {});
+  runExtractor = (_file, _args, _options, callback) => callback(Object.assign(new Error("private"), {
+    code: null, killed: true, signal: "SIGKILL",
+  }));
+  interaction.client = { commands: new Map([["play", { default: playCommand }]]) };
+  interaction.commandName = "play";
+  interaction.isChatInputCommand = () => true;
+  interaction.deferred = true;
+
+  await player.context.provide({ guild: interaction.guild }, () => interactionCreate(interaction));
+
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(warn.mock.calls[0].arguments[0].errorCode, "ETIMEDOUT");
+  assert.deepEqual(interaction.editReply.mock.calls[0].arguments, ["Playlist extraction timed out. Please try again."]);
+});
+
 test("/play passes the validated video link to yt-dlp without cookie options", async (t) => {
   const video = "https://youtu.be/abcdefghijk";
   const { interaction, execute } = setupPlay(t, "url", `  ${video}  `);
@@ -258,8 +300,14 @@ test("/play awaits deferral before loading extractors for a song search", async 
 });
 
 test("playlist continues after a subprocess timeout and reports partial results at the deadline", async (t) => {
-  const { player, queue, interaction, execute } = setupPlay(t, "playlist", PLAYLIST_URL);
-  const log = t.mock.method(logger, "error", () => {});
+  const { player, queue, interaction } = setupPlay(t, "playlist", PLAYLIST_URL);
+  const warn = t.mock.method(logger, "warn", () => {});
+  const info = t.mock.method(logger, "info", () => {});
+  interaction.client = { commands: new Map([["play", { default: playCommand }]]) };
+  interaction.commandName = "play";
+  interaction.isChatInputCommand = () => true;
+  interaction.deferReply.mock.mockImplementation(async () => { interaction.deferred = true; });
+  interaction.editReply.mock.mockImplementation(async () => { interaction.replied = true; });
   let now = 0;
   t.mock.method(performance, "now", () => now);
   player.extractors.loadMulti.mock.mockImplementation(async () => { now = 39_000; });
@@ -294,18 +342,19 @@ test("playlist continues after a subprocess timeout and reports partial results 
     callback(timeoutError, "", "");
   };
 
-  await execute();
+  await player.context.provide({ guild: interaction.guild }, () => interactionCreate(interaction));
 
   assert.deepEqual(requested, [PLAYLIST_URL, playlistVideo(0), playlistVideo(1), playlistVideo(2)]);
   assert.deepEqual(timeouts, [15_000, 15_000, 5_000, 1_000]);
   assert.deepEqual(queue.addTrack.mock.calls.map(({ arguments: args }) => args), [[{ url: STREAM_URL }]]);
-  assert.equal(log.mock.callCount(), 1);
   verifyReply(interaction, "Count: 1 (1 failed, 2 skipped due to timeout)");
+  assert.equal(warn.mock.callCount(), 0);
+  assert.equal(info.mock.callCount(), 1);
+  assert.equal(info.mock.calls[0].arguments[0].replyOutcome, "completed");
 });
 
 test("a playlist queues audio-only and combined fallbacks and counts unplayable entries", async (t) => {
   const { player, queue, interaction, execute } = setupPlay(t, "playlist", PLAYLIST_URL);
-  const log = t.mock.method(logger, "error", () => {});
   const audioUrl = "https://example.com/audio-only";
   const combinedUrl = "https://example.com/combined";
   const videos = new Map([
@@ -339,7 +388,6 @@ test("a playlist queues audio-only and combined fallbacks and counts unplayable 
   assert.deepEqual(player.search.mock.calls.map(({ arguments: args }) => args), [[audioUrl], [combinedUrl]]);
   const queuedUrls = queue.addTrack.mock.calls.map(({ arguments: [track] }) => track.url);
   assert.deepEqual(queuedUrls, [audioUrl, combinedUrl]);
-  assert.equal(log.mock.callCount(), 3);
   verifyReply(interaction, "Count: 2 (3 failed)");
 });
 
@@ -427,7 +475,9 @@ test("a timed-out queue waiter leaves the active lock intact", { timeout: 2_000 
 });
 
 test("stalled playback startup reports the track already queued", { timeout: 2_000 }, async (t) => {
-  const { queue, interaction, execute } = setupPlay(t, "url", VIDEO_URL);
+  const { player, queue, interaction, execute } = setupPlay(t, "url", VIDEO_URL);
+  const log = t.mock.method(logger, "error", () => {});
+  registerPlayerEvents(player);
   const expireDeadline = controlDeadline(t);
   const playbackStarted = Promise.withResolvers();
   const playback = Promise.withResolvers();
@@ -439,6 +489,8 @@ test("stalled playback startup reports the track already queued", { timeout: 2_0
 
   const command = execute();
   await playbackStarted.promise;
+  const [track] = queue.addTrack.mock.calls[0].arguments;
+  player.events.emit(GuildQueueEvent.PlayerError, queue, new Error("private"), track);
   expireDeadline();
   await command;
   assert.equal(queue.addTrack.mock.callCount(), 1);
@@ -448,6 +500,25 @@ test("stalled playback startup reports the track already queued", { timeout: 2_0
   assert.equal(queue.tasksQueue.size, 0);
   assert.equal(queue.addTrack.mock.callCount(), 1);
   assert.equal(interaction.editReply.mock.callCount(), 1);
+  assert.equal(log.mock.callCount(), 1);
+  assert.equal(log.mock.calls[0].arguments[0].operation, "Player stream");
+});
+
+test("a playback operation that fails after its deadline reports one background error", async (t) => {
+  const log = t.mock.method(logger, "error", () => {});
+  const expireDeadline = controlDeadline(t);
+  const operation = Promise.withResolvers();
+  const timedOut = assert.rejects(beforeYouTubeDeadline(60_000, () => operation.promise), YouTubeRequestTimeoutError);
+  expireDeadline();
+  await timedOut;
+  operation.reject(Object.assign(new Error("private"), { code: "EACCES" }));
+  await nextTurn();
+
+  assert.equal(log.mock.callCount(), 1);
+  const [record] = log.mock.calls[0].arguments;
+  assert.equal(record.operation, "Late YouTube playback");
+  assert.equal(record.code, "EACCES");
+  assert.doesNotMatch(JSON.stringify(record), /private/);
 });
 
 test("a failed queue add clears pending metadata and preserves the error", async (t) => {

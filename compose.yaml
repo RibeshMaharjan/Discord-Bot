@@ -16,4 +16,3 @@ services:
 volumes:
   data:
     name: discord-bot-data
-    external: true

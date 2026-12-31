@@ -38,8 +38,12 @@ export default {
     }
 
     const channel = interaction.options.getChannel("channel", true);
-    if (!ANNOUNCEMENT_CHANNEL_TYPES.includes(channel?.type) || !canSendGuildMessage(guild, channel)) {
-      throw new CommandError("Choose a channel in this server where I can view and send messages.");
+    const validType = ANNOUNCEMENT_CHANNEL_TYPES.includes(channel?.type);
+    if (!validType || !canSendGuildMessage(guild, channel)) {
+      throw new CommandError(
+        "Choose a channel in this server where I can view and send messages.",
+        validType ? "BOT_PERMISSIONS" : "COMMAND_ERROR"
+      );
     }
 
     await interaction.client.announcementSettings.setChannelId(guild.id, channel.id);

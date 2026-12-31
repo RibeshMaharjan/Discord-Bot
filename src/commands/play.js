@@ -22,7 +22,6 @@ import {
   YouTubeRequestTimeoutError,
 } from "../music/youtube-playback.js";
 import { CommandError } from "../utils/buildError.js";
-import { handleEventError } from "../utils/errorHandler.js";
 import { runWithRequestContext } from "../utils/request-context.js";
 import { requirePlaybackVoiceChannel, requireSongSearchText } from "../utils/validation.js";
 
@@ -84,7 +83,7 @@ export default {
     const deadline = performance.now() + YOUTUBE_REQUEST_TIMEOUT_MS;
 
     return runWithRequestContext(
-      { guildId: interaction.guild?.id, signal: session ?? undefined, deadline },
+      { signal: session ?? undefined, deadline },
       () => executePlay({ interaction, player, session, option, input, deadline })
     );
   },
@@ -146,7 +145,7 @@ async function executePlay({ interaction, player, session, option, input, deadli
       ]);
     } catch (error) {
       if (error instanceof YouTubeExtractionTimeoutError) {
-        throw new CommandError("Playlist extraction timed out. Please try again.");
+        throw new CommandError("Playlist extraction timed out. Please try again.", "ETIMEDOUT");
       }
       throw error;
     }
@@ -183,11 +182,6 @@ async function executePlay({ interaction, player, session, option, input, deadli
     }
 
     const skippedCount = entries.length - queuedCount - errors.length;
-    const errorsToLog = queuedCount === 0 && skippedCount === 0 ? errors.slice(1) : errors;
-    for (const error of errorsToLog) {
-      handleEventError(error, "play playlist entry");
-    }
-
     if (queuedCount === 0) {
       if (skippedCount > 0) {
         throw new YouTubeRequestTimeoutError();
@@ -219,7 +213,7 @@ async function executePlay({ interaction, player, session, option, input, deadli
     session.throwIfAborted();
     const audioFormat = selectYouTubeAudioFormat(video?.formats);
     if (audioFormat === null) {
-      throw new CommandError("No audio stream found for this URL.");
+      throw new CommandError("No audio stream found for this URL.", "PLAYBACK_FAILED");
     }
 
     const minute = Math.floor(video.duration / 60);

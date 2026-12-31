@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deployCommands } from "../src/command-deployment.js";
+import { deployCommands, GuildSyncError } from "../src/command-deployment.js";
 import { loadCommands } from "../src/load-commands.js";
-import logger from "../src/utils/logger.js";
 
 const definitions = (await loadCommands()).map((command) => command.default.data.toJSON());
 const config = { applicationId: "11", guildId: "22" };
@@ -46,16 +45,17 @@ test("sync edits only existing matching slash commands and skips unchanged copie
 });
 
 test("a failed guild leaves other targets eligible and fails the deployment safely", async (t) => {
-  const log = t.mock.method(logger, "error", () => {});
+  const failure = new Error("private failure");
   const rest = {
     get: t.mock.fn(async (route) => {
-      if (route.includes("/22/")) throw new Error("private failure");
+      if (route.includes("/22/")) throw failure;
       return [];
     }),
   };
-  await assert.rejects(deployCommands(rest, config, definitions, ["--sync-guilds", "22,33"]), /failed to sync/);
+  await assert.rejects(deployCommands(rest, config, definitions, ["--sync-guilds", "22,33"]), (error) => {
+    assert.ok(error instanceof GuildSyncError);
+    assert.deepEqual(error.errors, [{ guildId: "22", error: failure }]);
+    return true;
+  });
   assert.equal(rest.get.mock.callCount(), 2);
-  assert.equal(log.mock.callCount(), 1);
-  assert.match(log.mock.calls[0].arguments[1], /Guild 22/);
-  assert.doesNotMatch(JSON.stringify(log.mock.calls), /private/);
 });

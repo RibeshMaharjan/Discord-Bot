@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 const requestContext = new AsyncLocalStorage();
 
 export function runWithRequestContext(context, callback) {
-  return requestContext.run(context, callback);
+  return requestContext.run({ ...getRequestContext(), ...context }, callback);
 }
 
 export function getRequestContext() {

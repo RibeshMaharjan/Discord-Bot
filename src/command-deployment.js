@@ -1,15 +1,28 @@
 import { ApplicationCommandType, Routes } from "discord.js";
 import { isDeepStrictEqual } from "node:util";
 import { requireDiscordId } from "./utils/discordId.js";
-import { handleEventError } from "./utils/errorHandler.js";
 import logger from "./utils/logger.js";
+
+export class DeploymentUsageError extends Error {}
+
+export class GuildSyncError extends AggregateError {
+  constructor(failures) {
+    super(failures, "One or more guilds failed to sync.");
+  }
+}
 
 function syncTargets(args) {
   if (args.length !== 2 || args[0] !== "--sync-guilds") {
-    throw new Error("Expected --sync-guilds <id,id,...> or no arguments.");
+    throw new DeploymentUsageError("Expected --sync-guilds <id,id,...> or no arguments.");
   }
   const ids = new Set(args[1].split(","));
-  for (const id of ids) requireDiscordId(id, "Sync guild ID");
+  for (const id of ids) {
+    try {
+      requireDiscordId(id, "Sync guild ID");
+    } catch (error) {
+      throw new DeploymentUsageError("Sync guild ID must be a Discord ID string.", { cause: error });
+    }
+  }
   return ids;
 }
 
@@ -37,7 +50,7 @@ export async function deployCommands(rest, { applicationId, guildId }, definitio
   const byName = new Map(definitions.map((command) => [
     command.name, JSON.parse(JSON.stringify(guildFields(command))),
   ]));
-  let failed = false;
+  const failures = [];
   for (const id of syncTargets(args)) {
     try {
       const existing = await rest.get(Routes.applicationGuildCommands(applicationId, id));
@@ -50,11 +63,10 @@ export async function deployCommands(rest, { applicationId, guildId }, definitio
         await rest.patch(Routes.applicationGuildCommand(applicationId, id, command.id), { body });
         updated++;
       }
-      logger.info({ guildId: id, updated }, `Guild ${id} updated ${updated} slash commands.`);
+      logger.info({ guildId: id, updated }, "Guild slash commands updated");
     } catch (error) {
-      handleEventError(error, `Guild ${id} command sync`);
-      failed = true;
+      failures.push({ guildId: id, error });
     }
   }
-  if (failed) throw new Error("One or more guilds failed to sync.");
+  if (failures.length > 0) throw new GuildSyncError(failures);
 }

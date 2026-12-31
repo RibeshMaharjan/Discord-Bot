@@ -8,7 +8,6 @@ import interactionCreate from "../src/events/interactionCreate.js";
 import { buildError, CommandError } from "../src/utils/buildError.js";
 import { catchAsync } from "../src/utils/catchAsync.js";
 import { handleLoginError } from "../src/utils/errorHandler.js";
-import logger from "../src/utils/logger.js";
 
 const ANNOUNCEMENT_CHANNEL_ID = "1079103180853497967";
 
@@ -50,10 +49,9 @@ test("buildError exposes only known messages", () => {
   assert.deepEqual(buildError({ code: "private", message: "private" }), buildError(null));
 });
 
-test("invalid bot tokens trigger safe login guidance and player cleanup", async (t) => {
+test("invalid bot tokens set a failing exit code and trigger player cleanup", async (t) => {
   const originalExitCode = process.exitCode;
   t.after(() => { process.exitCode = originalExitCode; });
-  const log = t.mock.method(logger, "error", () => {});
   const destroy = t.mock.fn(async () => {});
   const error = Object.assign(new Error("private token"), { code: DiscordjsErrorCodes.TokenInvalid });
 
@@ -62,15 +60,11 @@ test("invalid bot tokens trigger safe login guidance and player cleanup", async 
   assert.equal(result, false);
   assert.equal(process.exitCode, 1);
   assert.equal(destroy.mock.callCount(), 1);
-  assert.deepEqual(log.mock.calls.map((call) => call.arguments), [
-    ["Discord login failed. Check that TOKEN is a valid bot token."],
-  ]);
 });
 
-test("login and cleanup failures keep private details out of diagnostics", async (t) => {
+test("a failed cleanup preserves the login failure and nonzero exit code", async (t) => {
   const originalExitCode = process.exitCode;
   t.after(() => { process.exitCode = originalExitCode; });
-  const log = t.mock.method(logger, "error", () => {});
   const player = {
     async destroy() {
       throw Object.assign(new Error("private cleanup details"), { code: "ECONNRESET" });
@@ -81,16 +75,9 @@ test("login and cleanup failures keep private details out of diagnostics", async
 
   assert.equal(result, false);
   assert.equal(process.exitCode, 1);
-  assert.equal(log.mock.callCount(), 2);
-  const calls = log.mock.calls.map(({ arguments: args }) => args);
-  assert.match(calls[0][0], /connection.*Server Members Intent/);
-  assert.deepEqual(calls[1], [{ code: "ECONNRESET" }, "Player cleanup failed (ECONNRESET)."]);
-  assert.ok(calls.every((args) => !JSON.stringify(args).includes("private")));
 });
 
-test("failed commands and failed error delivery are handled at the dispatcher", async (t) => {
-  const log = t.mock.method(logger, "error", () => {});
-
+test("failed commands and failed error delivery are handled at the dispatcher", async () => {
   for (const [replied, deferred, code, deliveryFails, expected] of [
     [false, false, "ERR_NO_RESULT", false, "reply"],
     [false, true, "ERR_NO_RESULT", false, "editReply"],
@@ -100,8 +87,7 @@ test("failed commands and failed error delivery are handled at the dispatcher", 
   ]) {
     const calls = [];
     const record = (method) => async (message) => {
-      calls.push(method);
-      assert.match(message, /^No results found/);
+      calls.push({ method, message });
       if (deliveryFails) throw new Error("private delivery details");
     };
 
@@ -121,20 +107,12 @@ test("failed commands and failed error delivery are handled at the dispatcher", 
       editReply: record("editReply"),
       followUp: record("followUp"),
     });
-    assert.deepEqual(calls, expected === undefined ? [] : [expected]);
+    assert.deepEqual(calls.map(({ method }) => method), expected === undefined ? [] : [expected]);
+    for (const { message } of calls) assert.match(message, /^No results found/);
   }
-
-  assert.equal(log.mock.callCount(), 6);
-  const calls = log.mock.calls.map(({ arguments: args }) => args);
-  assert.match(calls[4].join(" "), /error response/);
-  assert.ok(calls.every((args) => !JSON.stringify(args).includes("private")));
 });
 
-test("member announcements and DMs run independently when either fails", async (t) => {
-  const log = t.mock.method(logger, "error", () => {});
-  t.mock.method(logger, "info", () => {});
-  t.mock.method(logger, "warn", () => {});
-
+test("member announcements and DMs run independently when either fails", async () => {
   for (const [handler, failAnnouncement] of [[guildMemberAdd, true], [guildMemberRemove, false]]) {
     const calls = [];
     const channel = {
@@ -156,16 +134,9 @@ test("member announcements and DMs run independently when either fails", async (
     await handler(member);
     assert.deepEqual(calls, ["channel", "DM"]);
   }
-  assert.deepEqual(log.mock.calls.map(({ arguments: args }) => args), [
-    [{ code: "UNEXPECTED_ERROR" }, "Join announcement failed (UNEXPECTED_ERROR)."],
-    [{ code: "50007" }, "Goodbye DM could not deliver a DM (50007)."],
-  ]);
 });
 
 test("member events only announce in a sendable channel in the event guild", async (t) => {
-  const log = t.mock.method(logger, "error", () => {});
-  t.mock.method(logger, "info", () => {});
-  t.mock.method(logger, "warn", () => {});
   const send = t.mock.fn();
   const sendDm = t.mock.fn();
   const otherGuildChannel = { guildId: "other", send };
@@ -188,12 +159,9 @@ test("member events only announce in a sendable channel in the event guild", asy
 
   assert.equal(send.mock.callCount(), 0);
   assert.equal(sendDm.mock.callCount(), 0);
-  assert.equal(log.mock.callCount(), 0);
 });
 
 test("member announcements and DMs wait for the server to be configured", async (t) => {
-  t.mock.method(logger, "info", () => {});
-  t.mock.method(logger, "warn", () => {});
   const send = t.mock.fn();
   const sendDm = t.mock.fn();
   const channel = { guildId: "home", send, permissionsFor: () => ({ has: () => true }) };

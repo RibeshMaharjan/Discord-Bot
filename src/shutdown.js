@@ -1,4 +1,4 @@
-import { handleEventError } from "./utils/errorHandler.js";
+import { diagnostic, errorLevel } from "./utils/errorHandler.js";
 import logger from "./utils/logger.js";
 
 const SHUTDOWN_TIMEOUT_MS = 25_000;
@@ -9,6 +9,7 @@ export function createShutdown({
   const active = new Set();
   let completion;
   let playerCleanup;
+  let shutdownFailed = false;
 
   function destroyPlayer() {
     playerCleanup ??= Promise.resolve().then(() => player.destroy());
@@ -20,7 +21,10 @@ export function createShutdown({
       if (completion) return;
       const task = Promise.resolve()
         .then(() => handler(...args))
-        .catch((error) => handleEventError(error, operation))
+        .catch((error) => {
+          const details = diagnostic(error);
+          logger[errorLevel(details.code)]({ operation, ...details }, "Operation failed");
+        })
         .finally(() => active.delete(task));
       active.add(task);
       return task;
@@ -31,26 +35,27 @@ export function createShutdown({
     try {
       await destroy();
     } catch (error) {
+      shutdownFailed = true;
       runtime.exitCode = 1;
-      handleEventError(error, operation);
+      logger.fatal({ operation, ...diagnostic(error) }, "Bot shutdown cleanup failed");
     }
   }
 
   function shutdown() {
     if (completion) return completion;
     const deadline = setTimeout(() => {
-      logger.error("Bot shutdown timed out.");
+      shutdownFailed = true;
+      logger.fatal("Bot shutdown timed out.");
       runtime.exit(1);
     }, timeoutMs);
     completion = Promise.resolve().then(async () => {
-      logger.info("Starting shutdown sequence");
       await cleanup("Playback cancellation", stopPlaybackRequests);
       await cleanup("Player cleanup", destroyPlayer);
       // Keep Discord available until accepted handlers finish saving and replying.
       await Promise.allSettled(active);
       await cleanup("Discord client cleanup", () => client.destroy());
       clearTimeout(deadline);
-      logger.info("Bot shutdown complete");
+      if (!shutdownFailed) logger.info("Bot shutdown complete");
     });
     return completion;
   }

@@ -44,10 +44,10 @@ export function requirePlaybackVoiceChannel(interaction) {
 
   const permissions = botMember ? voiceChannel.permissionsFor(botMember) : null;
   if (!permissions?.has(PermissionsBitField.Flags.Connect)) {
-    throw new CommandError("I do not have permission to join your voice channel!");
+    throw new CommandError("I do not have permission to join your voice channel!", "BOT_PERMISSIONS");
   }
   if (!permissions.has(PermissionsBitField.Flags.Speak)) {
-    throw new CommandError("I do not have permission to speak in your voice channel!");
+    throw new CommandError("I do not have permission to speak in your voice channel!", "BOT_PERMISSIONS");
   }
 
   return voiceChannel;

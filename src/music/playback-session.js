@@ -10,11 +10,11 @@ export function playbackSignal(guild) {
 }
 
 export function stopPlaybackRequests() {
-  playbackShutdown.abort(new CommandError("Playback request cancelled because the bot is shutting down."));
+  playbackShutdown.abort(new CommandError("Playback request cancelled because the bot is shutting down.", "CANCELLED"));
 }
 
 export function cancelPlayback(guild) {
   const session = sessions.get(guild);
   sessions.delete(guild);
-  session?.abort(new CommandError("Playback request cancelled by /exit."));
+  session?.abort(new CommandError("Playback request cancelled by /exit.", "CANCELLED"));
 }

@@ -1,8 +1,9 @@
-import { catchAsync } from "../utils/catchAsync.js";
-import { handleInteractionError } from "../utils/errorHandler.js";
+import logger from "../utils/logger.js";
+import { diagnostic, errorLevel, sendInteractionError } from "../utils/errorHandler.js";
 import { ChannelType, MessageFlags, PermissionsBitField } from "discord.js";
 import { canSendGuildMessage } from "./memberAnnouncementChannel.js";
 import { handleQueuePageInteraction, isQueuePageInteraction } from "../utils/queuePagination.js";
+import { runWithRequestContext } from "../utils/request-context.js";
 
 const ANNOUNCEMENT_CHANNEL_TYPES = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 const SELECT_MENU_CUSTOM_ID = "setup:announcements";
@@ -65,25 +66,83 @@ async function handleSelectMenu(interaction) {
   await interaction.editReply(`Member announcements will now be posted in <#${channel.id}>.`);
 }
 
-async function interactionCreate(interaction) {
-  // Handle the onboarding select menu (channel selection).
+function resolveHandler(interaction) {
   if (interaction.customId === SELECT_MENU_CUSTOM_ID) {
-    await handleSelectMenu(interaction);
-    return;
+    return { componentType: "ChannelSelect", handle: () => handleSelectMenu(interaction) };
   }
 
   if (isQueuePageInteraction(interaction)) {
-    await handleQueuePageInteraction(interaction);
-    return;
+    return { componentType: "Button", handle: () => handleQueuePageInteraction(interaction) };
   }
 
   if (!interaction.isChatInputCommand()) return;
 
   const command = interaction.client.commands.get(interaction.commandName);
-
   if (!command) return;
 
-  return command.default.execute({ interaction });
+  return {
+    commandName: command.default.data?.name ?? interaction.commandName,
+    handle: () => command.default.execute({ interaction }),
+  };
 }
 
-export default catchAsync(interactionCreate, handleInteractionError);
+export default async function interactionCreate(interaction) {
+  const startedAt = performance.now();
+  const guildId = interaction.guildId ?? interaction.guild?.id;
+  const playerLog = { guildId, open: true, failures: new Map() };
+  let route;
+  let handlerError;
+  let failure;
+  let replyFailure;
+
+  try {
+    route = resolveHandler(interaction);
+    if (!route) return;
+    return await runWithRequestContext({ playerLog }, route.handle);
+  } catch (error) {
+    handlerError = error;
+    failure = diagnostic(error);
+    try {
+      await sendInteractionError(error, interaction);
+    } catch (replyError) {
+      replyFailure = diagnostic(replyError);
+    }
+  } finally {
+    const durationMs = Math.round(performance.now() - startedAt);
+    playerLog.open = false;
+    let playerFailure;
+    // Check after the error reply because a player event can arrive while Discord responds.
+    if (playerLog.failures.size > 0) {
+      const seen = new Set();
+      for (let cause = handlerError; cause !== undefined && !seen.has(cause); cause = cause?.cause) {
+        seen.add(cause);
+        playerFailure ??= playerLog.failures.get(cause);
+        playerLog.failures.delete(cause);
+      }
+    }
+    for (const record of playerLog.failures.values()) logger.error(record, "Player failure");
+    playerLog.failures.clear();
+
+    if (route || failure) {
+      const level = replyFailure && errorLevel(replyFailure.code) === "error"
+        ? "error"
+        : failure ? errorLevel(failure.code) : "info";
+      logger[level]({
+        event: "interaction.completed",
+        interactionId: interaction.id,
+        guildId,
+        commandName: route?.commandName,
+        componentType: route?.componentType,
+        outcome: failure ? "failure" : "success",
+        replyOutcome: interaction.replied === true ? "completed" : interaction.deferred === true ? "deferred" : "none",
+        durationMs,
+        errorCode: failure?.code,
+        errorType: failure?.errorType,
+        exitCode: failure?.exitCode,
+        replyErrorCode: replyFailure?.code,
+        queueId: playerFailure?.queueId,
+        playerErrorCode: playerFailure?.code,
+      }, "Interaction completed");
+    }
+  }
+}

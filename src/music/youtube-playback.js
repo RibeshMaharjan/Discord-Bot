@@ -1,11 +1,11 @@
-import { GuildQueueEvent, useQueue } from "discord-player";
+import { useQueue } from "discord-player";
 import { CommandError } from "../utils/buildError.js";
-import { handleEventError } from "../utils/errorHandler.js";
 import { requirePlaybackVoiceChannel } from "../utils/validation.js";
+import { observePlaybackOperation, watchPlaybackStartup } from "./player-events.js";
 
 export class YouTubeRequestTimeoutError extends CommandError {
   constructor() {
-    super("YouTube request timed out. Please try again.");
+    super("YouTube request timed out. Please try again.", "ETIMEDOUT");
   }
 }
 
@@ -25,16 +25,7 @@ export async function beforeYouTubeDeadline(deadline, operation) {
   try {
     const result = await Promise.race([
       timeout,
-      (async () => {
-        try {
-          return await operation(controller.signal);
-        } catch (error) {
-          if (controller.signal.aborted && error !== controller.signal.reason) {
-            handleEventError(error, "Late YouTube playback operation");
-          }
-          throw error;
-        }
-      })(),
+      observePlaybackOperation(operation, controller.signal),
     ]);
     if (performance.now() >= deadline) throw new YouTubeRequestTimeoutError();
     return result;
@@ -45,7 +36,7 @@ export async function beforeYouTubeDeadline(deadline, operation) {
 
 export async function enqueueYouTubeTrack(player, interaction, voiceChannel, streamUrl, metadata, deadline, session) {
   const result = await beforeYouTubeDeadline(deadline, () => player.search(streamUrl));
-  if (result.isEmpty()) throw new CommandError("No audio stream found for this URL.");
+  if (result.isEmpty()) throw new CommandError("No audio stream found for this URL.", "PLAYBACK_FAILED");
 
   return enqueueSearchResult(player, interaction, voiceChannel, result, { streamUrl, metadata, deadline, session });
 }
@@ -75,7 +66,7 @@ export async function enqueueSearchResult(player, interaction, voiceChannel, res
         signal.throwIfAborted();
         if (performance.now() >= deadline) throw new YouTubeRequestTimeoutError();
         if (queue.deleted || useQueue(interaction.guild) !== queue) {
-          throw new CommandError("Playback queue is no longer available.");
+          throw new CommandError("Playback queue is no longer available.", "PLAYBACK_FAILED");
         }
         if (requirePlaybackVoiceChannel(interaction).id !== voiceChannel.id) {
           throw new CommandError("Your voice channel changed. Please try again.");
@@ -107,29 +98,16 @@ export async function enqueueSearchResult(player, interaction, voiceChannel, res
       if (!queue.isPlaying()) {
         startingPlayback = true;
         const addedTracks = result.playlist ? result.playlist.tracks : [selection];
-        let startupFailed = false;
         // Discord Player emits stream failures even when play() resolves.
-        function onStreamError(failedQueue, _error, track) {
-          if (failedQueue === queue && addedTracks.includes(track)) startupFailed = true;
-        }
-        function onQueueError(failedQueue, error) {
-          onStreamError(failedQueue, error, failedQueue.currentTrack);
-        }
-        function removeStartupListeners() {
-          player.events.off(GuildQueueEvent.PlayerError, onStreamError);
-          player.events.off(GuildQueueEvent.Error, onQueueError);
-          signal.removeEventListener("abort", removeStartupListeners);
-        }
-
-        player.events.on(GuildQueueEvent.PlayerError, onStreamError);
-        player.events.on(GuildQueueEvent.Error, onQueueError);
-        signal.addEventListener("abort", removeStartupListeners, { once: true });
+        const startup = watchPlaybackStartup(player, queue, addedTracks, signal);
         try {
           await queue.node.play(null);
-          options.session?.throwIfAborted();
-          if (startupFailed) throw new CommandError("Could not start playback for this track.");
+          signal.throwIfAborted();
+          if (startup.failure) {
+            throw new CommandError("Could not start playback for this track.", "PLAYBACK_FAILED", startup.failure);
+          }
         } finally {
-          removeStartupListeners();
+          startup.stop();
           startingPlayback = false;
         }
       }

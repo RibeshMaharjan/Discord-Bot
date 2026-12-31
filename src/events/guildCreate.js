@@ -1,4 +1,3 @@
-import { catchEvent } from "../utils/errorHandler.js";
 import { canSendGuildMessage } from "./memberAnnouncementChannel.js";
 import { ActionRowBuilder, ChannelSelectMenuBuilder, ChannelType } from "discord.js";
 
@@ -37,7 +36,7 @@ function buildOnboardingMessage() {
   };
 }
 
-const registerGuildCommands = catchEvent("Guild command registration", async (guild) => {
+async function registerGuildCommands(guild) {
   const commands = [];
   for (const command of guild.client.commands.values()) {
     const data = command?.default?.data ?? command?.data;
@@ -46,14 +45,9 @@ const registerGuildCommands = catchEvent("Guild command registration", async (gu
   if (commands.length > 0) {
     await guild.commands.set(commands);
   }
-});
+}
 
-const sendOwnerDM = catchEvent("Guild owner DM", async (guild, message) => {
-  const owner = await guild.fetchOwner();
-  return owner.user.send(message);
-});
-
-const sendOnboardingPrompt = catchEvent("Server setup prompt", async (guild) => {
+async function sendOnboardingPrompt(guild) {
   const settings = guild.client.announcementSettings;
   if (settings.getChannelId(guild.id) || settings.isOnboarded(guild.id) || pendingOnboarding.has(guild.id)) {
     return;
@@ -75,7 +69,8 @@ const sendOnboardingPrompt = catchEvent("Server setup prompt", async (guild) => 
     }
 
     // A channel selector needs guild context, so give the owner instructions by DM.
-    await sendOwnerDM(guild, {
+    const owner = await guild.fetchOwner();
+    await owner.user.send({
       content:
         "Thanks for adding me! I could not find a channel where I can post member announcements. " +
         "Please configure one with /setup announcements in the server.",
@@ -83,8 +78,8 @@ const sendOnboardingPrompt = catchEvent("Server setup prompt", async (guild) => 
   } finally {
     pendingOnboarding.delete(guild.id);
   }
-});
+}
 
 export default async function guildCreate(guild) {
-  await Promise.all([registerGuildCommands(guild), sendOnboardingPrompt(guild)]);
+  return Promise.allSettled([registerGuildCommands(guild), sendOnboardingPrompt(guild)]);
 }

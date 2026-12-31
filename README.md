@@ -59,6 +59,34 @@ Startup requires only `TOKEN`. Logs are JSON records, and credential fields are 
 
 YouTube playback ignores local yt-dlp configuration and needs no cookies. Videos that require account authentication may fail to play.
 
+## Logging
+
+Pino writes one JSON record per line to stdout. Docker collects these records.
+Use `docker compose logs -f bot` to follow them.
+
+Set `LOG_LEVEL` to the minimum severity. The default is `info`.
+Invalid values produce a warning and fall back to `info`.
+
+- `info` reports successful interactions, Discord readiness, successful command deployments and clean shutdowns.
+- `warn` covers expected command failures, connection problems, missing bot permissions, blocked DMs and recoverable timeouts.
+- `error` covers unexpected command, event, playback, extraction and Discord API failures.
+- `fatal` covers unrecoverable startup, login, configuration and shutdown failures.
+- `debug` adds connection recovery details. Pino also accepts `trace` and `silent`.
+
+The interaction dispatcher writes one completion record per handled command or component.
+A handler that sends an explanatory reply and returns normally counts as successful.
+`replyOutcome` distinguishes `completed`, `deferred`, and `none`.
+The duration includes waiting for the handler and any error reply. Matching player failures appear in the
+completion record. Independent player failures have their own records.
+
+Example completion record with standard process and timestamp fields omitted.
+```json
+{"level":"info","event":"interaction.completed","interactionId":"123456789","guildId":"987654321","commandName":"play","outcome":"success","replyOutcome":"completed","durationMs":27,"msg":"Interaction completed"}
+```
+
+The bot omits command arguments, member names, track details, URLs, raw errors and subprocess output.
+Pino also redacts configured credential fields. Test entry points and `NODE_ENV=test` silence the logger.
+
 ## Register commands
 
 For local installs, run the deployment script after inviting the bot and whenever command definitions change. Docker users can use the container command below.

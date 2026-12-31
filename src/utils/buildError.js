@@ -7,7 +7,14 @@ const errorResponses = new Map([
 ]);
 
 const diagnosticCodes = new Set([
+  "50001",
   "50007",
+  "50013",
+  "50035",
+  "TokenInvalid",
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "ENOTFOUND",
   "EACCES",
   "ECONNRESET",
   "ENOENT",
@@ -15,7 +22,12 @@ const diagnosticCodes = new Set([
   "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
 ]);
 
-export class CommandError extends Error {}
+export class CommandError extends Error {
+  constructor(message, reason = "COMMAND_ERROR", options) {
+    super(message, options);
+    this.reason = reason;
+  }
+}
 
 export function buildError(error) {
   if (error instanceof CommandError) {

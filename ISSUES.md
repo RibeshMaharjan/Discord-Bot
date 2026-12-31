@@ -24,7 +24,7 @@ Review baseline is commit `e0c04b3`. All 19 findings have code or documentation 
 | 16 | Startup configuration failures were hard to diagnose. | Startup validates `TOKEN`, deployment validates `DISCORD_APPLICATION_ID`, login failures provide safe guidance, and the client requests only used intents. [Configuration](src/config.js#L6) · [Intents and login](src/index.js#L15) |
 | 17 | The test script was a placeholder. | The project uses Node's test runner and has offline tests for settings, events, commands, and playback helpers. [Test script](package.json#L11) · [Tests](test) |
 | 18 | Docker builds could install different dependencies and yt-dlp versions. | **Partially addressed.** The [Dockerfile](Dockerfile) uses `npm ci` to lock npm dependencies. Node image and yt-dlp versions can vary between fresh builds. [Upgrade procedure](README.md#docker) |
-| 19 | Onboarding silently skipped the owner DM because Discord.js lacks `guild.owner`. | The [fallback](src/events/guildCreate.js#L52) calls `guild.fetchOwner()` only when no channel is available. [Tests](test/guild-create.test.js) cover channel priority, successful delivery, and sanitized lookup and DM failures. |
+| 19 | Onboarding silently skipped the owner DM because Discord.js lacks `guild.owner`. | The [fallback](src/events/guildCreate.js#L52) calls `guild.fetchOwner()` only when no channel is available. [Tests](test/guild-create.test.js) cover channel priority, successful delivery, and handling of lookup and DM failures. |
 
 ## Follow-up review
 

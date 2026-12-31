@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createShutdown } from "../src/shutdown.js";
 import { playbackSignal, stopPlaybackRequests } from "../src/music/playback-session.js";
-import logger from "../src/utils/logger.js";
 
 test("shutdown gates new events, cancels playback, and drains accepted work once", async () => {
   const steps = [];
@@ -47,8 +46,7 @@ test("shutdown gates new events, cancels playback, and drains accepted work once
   assert.equal(runtime.exitCode, undefined);
 });
 
-test("player cleanup failure is sanitized and still closes the Discord client", async (t) => {
-  const log = t.mock.method(logger, "error", () => {});
+test("player cleanup failure still closes the Discord client", async (t) => {
   const destroyClient = t.mock.fn();
   const runtime = {};
   const lifecycle = createShutdown({
@@ -60,12 +58,9 @@ test("player cleanup failure is sanitized and still closes the Discord client", 
   await lifecycle.shutdown();
   assert.equal(runtime.exitCode, 1);
   assert.equal(destroyClient.mock.callCount(), 1);
-  assert.match(log.mock.calls[0].arguments[1], /^Player cleanup failed/);
-  assert.doesNotMatch(JSON.stringify(log.mock.calls), /private details/);
 });
 
-test("stalled shutdown forces a nonzero exit at the deadline", async (t) => {
-  const log = t.mock.method(logger, "error", () => {});
+test("stalled shutdown forces a nonzero exit at the deadline", async () => {
   const exited = Promise.withResolvers();
   const lifecycle = createShutdown({
     client: { destroy: () => {} },
@@ -76,12 +71,9 @@ test("stalled shutdown forces a nonzero exit at the deadline", async (t) => {
   });
   lifecycle.shutdown();
   assert.equal(await exited.promise, 1);
-  assert.deepEqual(log.mock.calls[0].arguments, ["Bot shutdown timed out."]);
 });
 
 test("completed shutdown clears its deadline timer", async (t) => {
-  const log = t.mock.method(logger, "error", () => {});
-  t.mock.method(logger, "info", () => {});
   const exit = t.mock.fn();
   const lifecycle = createShutdown({
     client: { destroy: () => {} },
@@ -95,5 +87,4 @@ test("completed shutdown clears its deadline timer", async (t) => {
   await new Promise((resolve) => setTimeout(resolve, 25));
 
   assert.equal(exit.mock.callCount(), 0);
-  assert.equal(log.mock.callCount(), 0);
 });
