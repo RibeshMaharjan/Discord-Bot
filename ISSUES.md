@@ -23,7 +23,7 @@ Review baseline is commit `e0c04b3`. All 19 findings have code or documentation 
 | 15 | Setup instructions were incomplete. | The [README](README.md) covers setup, configuration, commands, Docker, and troubleshooting. |
 | 16 | Startup configuration failures were hard to diagnose. | Startup validates `TOKEN`, deployment validates `DISCORD_APPLICATION_ID`, login failures provide safe guidance, and the client requests only used intents. [Configuration](src/config.js#L6) · [Intents and login](src/index.js#L15) |
 | 17 | The test script was a placeholder. | The project uses Node's test runner and has offline tests for settings, events, commands, and playback helpers. [Test script](package.json#L11) · [Tests](test) |
-| 18 | Docker builds could install different dependencies and yt-dlp versions. | The [Dockerfile](Dockerfile) pins Node by digest, runs `npm ci`, and verifies the pinned yt-dlp download before execution. [Upgrade procedure](README.md#docker) |
+| 18 | Docker builds could install different dependencies and yt-dlp versions. | **Partially addressed.** The [Dockerfile](Dockerfile) uses `npm ci` to lock npm dependencies. Node image and yt-dlp versions can vary between fresh builds. [Upgrade procedure](README.md#docker) |
 | 19 | Onboarding silently skipped the owner DM because Discord.js lacks `guild.owner`. | The [fallback](src/events/guildCreate.js#L52) calls `guild.fetchOwner()` only when no channel is available. [Tests](test/guild-create.test.js) cover channel priority, successful delivery, and sanitized lookup and DM failures. |
 
 ## Follow-up review
@@ -35,7 +35,7 @@ Review baseline is commit `e0c04b3`. All 19 findings have code or documentation 
 
 ## Known limitations
 
-- Debian APT packages, including Python, can change between builds. The yt-dlp checksum covers only that executable. FFmpeg and Opus install scripts can fetch binaries without project-pinned checksums.
+- Docker base images, Debian packages, yt-dlp, FFmpeg, and Opus install artifacts can change between fresh builds.
 - The YouTube deadline applies after Discord acknowledges the command. Voice connection or playback startup can finish after the deadline. A stalled startup can hold the queue lock, but a timed-out request cannot enqueue another track. [Queue handling](src/music/youtube-playback.js)
 - [Onboarding](src/events/guildCreate.js) records the attempt before delivery. If owner lookup or delivery fails, the bot logs the failure without retrying. Admins can still use `/setup announcements`.
 - The first 10 playlist entries are processed in order. The [play command](src/commands/play.js) reports queued, failed, and skipped entries.
@@ -49,7 +49,7 @@ Review baseline is commit `e0c04b3`. All 19 findings have code or documentation 
 
 - Phase 1. Immediate stream failures now reject the matching playback request. `test/playback-startup.test.js` exercises Discord Player offline.
 - Phase 2. `/exit` cancels pending requests in that guild. `test/youtube-timeout.test.js` covers delayed search, authorization, and fresh playback.
-- Phase 3. Video and playlist extraction explicitly enable Node. The pinned yt-dlp detected Node in an offline empty-batch probe. Docker verification is pending.
+- Phase 3. Video and playlist extraction explicitly enable Node. Docker verification is pending.
 - Phase 4. `test/song-validation.test.js` covers colon-separated titles, bare domains, Discord-wrapped links, and extractor prefixes.
 - Phase 5. The picker defers privately before saving. `test/guild-create.test.js` checks delayed writes and failed persistence.
 - Phase 6. Explicit `--sync-guilds` updates named servers independently. `test/command-deployment.test.js` checks mocked REST requests and failures.
@@ -63,6 +63,7 @@ All 87 offline tests passed across twelve test files on Node.js 22.23.4. Syntax 
 | --- | --- | --- |
 | Verified offline through tests or inspection | 1, 3, 5–7, 13–17 | 1, 2, 4, 5, 7 |
 | Offline checks passed, live Discord or media verification pending | 4, 8–12, 19 | 3, 6 |
-| Image configuration inspected, clean build pending | 2, 18 | 3 |
+| Image configuration inspected, clean build pending | 2 | 3 |
+| Partially addressed, base images and yt-dlp can vary | 18 | — |
 
 For phase 6, test sync in an explicitly selected test server. Confirm unrelated commands remain unchanged.

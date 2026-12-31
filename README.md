@@ -6,7 +6,7 @@ A Discord bot for voice playback, queue controls, and member join and leave anno
 
 - Git to clone the repository.
 - For local use, Node.js 22.12 or later, npm 9 or later for installation, and Bun to run scripts.
-- For container use, Docker with a running daemon, BuildKit, and Docker Compose.
+- For container use, Docker with a running daemon and Docker Compose.
 - Python 3 on Linux for the managed `yt-dlp` binary. The Docker image installs Python.
 - A Discord application and bot token.
 
@@ -118,9 +118,9 @@ Selections are stored in `data/announcement-channels.json`. Run one bot process 
 
 ## Docker
 
-Docker uses Node.js 22.24.0 in both stages. The [Bookworm build stage](https://github.com/docker-library/repo-info/blob/master/repos/node/remote/22.24.0-bookworm.md) runs `npm ci --omit=dev` with install scripts enabled. The [Bookworm Slim runtime](https://github.com/docker-library/repo-info/blob/master/repos/node/remote/22.24.0-bookworm-slim.md) runs the bot as `node` (UID 1000). Both stages use pinned multi-platform image digests.
+Docker uses Node.js 22 on Debian Bookworm. The build stage runs `npm ci --omit=dev`, and the slim runtime runs the bot as `node` (UID 1000). The build stage supplies tools for native dependencies, while the runtime includes Python and CA certificates for yt-dlp.
 
-The build sets `YTDLP_URL` so the package installer downloads [yt-dlp 2026.12.12](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12). It verifies the download with SHA-256. The runtime stage installs Python and CA certificates from Debian, so their versions can change. It checks JavaScript syntax and verifies that yt-dlp detects Node, the voice modules load, and the bundled FFmpeg runs.
+The `@distube/yt-dlp` install script selects and downloads yt-dlp during dependency installation. Fresh builds can receive a newer release. Docker may reuse its dependency layer until package manifests change. The application passes Node.js to yt-dlp for YouTube extraction.
 
 ### Run with Compose
 
@@ -185,9 +185,7 @@ Repeat the access check, then start the bot with `docker compose up -d`.
 
 ### Updating Docker versions
 
-- Keep both Node tags on the same release and Debian version. Update each digest from the corresponding official image index.
-- Update the yt-dlp URL and SHA-256 together using the release asset metadata. Local `npm ci` uses the installer default unless you supply an override.
-- Review lockfile changes for native dependencies. Run `docker build --no-cache -t discord-bot .` and check voice playback in a test server before deployment.
+- Review lockfile changes for native dependencies. Rebuild with `docker build --pull --no-cache -t discord-bot .` and check voice playback in a test server before deployment.
 - On a test deployment, run `docker compose exec bot id -u` and expect `1000`. Set an announcement channel and force-recreate the test container to verify persistence. Use a separate named volume to check fresh-install behavior.
 - Stop the test service during playback and check its logs for graceful cleanup. Test the restart policy after an unexpected process exit.
 
